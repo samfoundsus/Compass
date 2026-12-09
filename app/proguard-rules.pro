@@ -1,21 +1,21 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# ProGuard / R8 keep rules for Compass
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep manifest-declared activities and AppWidgetProvider entry points intact
+-keep public class com.example.MainActivity
+-keep public class com.example.widget.CompassWidgetConfigureActivity
+-keep public class com.example.widget.CompassWidgetProvider {
+    public <init>();
+}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep ViewModels instantiated via reflection by Lifecycle / Compose viewModel()
+-keepclassmembers class * extends androidx.lifecycle.AndroidViewModel {
+    public <init>(android.app.Application);
+}
+-keepclassmembers class * extends androidx.lifecycle.ViewModel {
+    public <init>();
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep enum names and valueOf/values used for SharedPreferences persistence
+-keep enum com.example.ui.theme.ThemeMode { *; }
+-keep enum com.example.sensor.NorthReference { *; }
+-keep enum com.example.sensor.SmoothingMode { *; }
