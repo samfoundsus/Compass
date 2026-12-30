@@ -1,5 +1,6 @@
 package com.example.ui.compass
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -11,100 +12,111 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.sensor.angularDistanceDegrees
+import com.example.sensor.directionForRoundedHeading
+import com.example.sensor.roundedHeadingDegrees
+import com.example.ui.theme.PlusJakartaSans
+import com.example.widget.CompassDialGeometry
+import com.example.widget.MarkerCategory
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private enum class MarkerCategory {
-    CARDINAL,   // N, S, W, E (scaled ~12% larger to 27.sp)
-    DIAGONAL    // NE, SE, SW, NW (unchanged at 24.sp)
-}
-
-private data class DirectionMarker(
-    val label: String,
-    val angleDegrees: Float,
-    val category: MarkerCategory
-)
-
-// All 8 outer directions forming a mathematically symmetrical outer ring
-private val DIRECTION_MARKERS = listOf(
-    DirectionMarker("N", 0f, MarkerCategory.CARDINAL),
-    DirectionMarker("NE", 45f, MarkerCategory.DIAGONAL),
-    DirectionMarker("E", 90f, MarkerCategory.CARDINAL),
-    DirectionMarker("SE", 135f, MarkerCategory.DIAGONAL),
-    DirectionMarker("S", 180f, MarkerCategory.CARDINAL),
-    DirectionMarker("SW", 225f, MarkerCategory.DIAGONAL),
-    DirectionMarker("W", 270f, MarkerCategory.CARDINAL),
-    DirectionMarker("NW", 315f, MarkerCategory.DIAGONAL)
-)
-
-// Shared TextStyle for the 4 outer cardinal direction labels (N, S, W, E) - ~12% increase from 24.sp
 private val OuterCardinalDirectionTextStyle = TextStyle(
-    fontFamily = FontFamily.Default,
-    fontWeight = FontWeight.Medium,
-    fontSize = 27.sp,
-    lineHeight = 31.sp,
-    letterSpacing = 0.sp
+    fontFamily = PlusJakartaSans,
+    fontWeight = FontWeight.ExtraBold,
+    fontSize = 23.sp,
+    lineHeight = 26.sp,
+    letterSpacing = (-0.2).sp
 )
 
-// Shared TextStyle for the 4 outer diagonal direction labels (NE, NW, SE, SW) - unchanged at 24.sp
 private val OuterDiagonalDirectionTextStyle = TextStyle(
-    fontFamily = FontFamily.Default,
-    fontWeight = FontWeight.Medium,
-    fontSize = 24.sp,
-    lineHeight = 28.sp,
+    fontFamily = PlusJakartaSans,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 18.sp,
+    lineHeight = 21.sp,
     letterSpacing = 0.sp
 )
 
 /**
- * Reusable, scalable Compass Dial component.
+ * Reusable, Material 3 Expressive Compass Dial component.
  *
- * @param shape The outer dial shape (default is Sunny).
- * @param rotationDegrees Rotation angle in degrees for future sensor linkage.
- * @param headingDegrees Current heading in degrees (0..360).
- * @param currentDirection Current cardinal/intercardinal direction name.
+ * - All 8 direction labels sit at the exact same radius on every dial shape.
+ * - Direction label and degree readout derive from the same rounded heading integer.
+ * - A fixed top marker at 12 o'clock shows where the phone is pointing (moved from center).
+ * - Optional saved target bearing is rendered directly on the rotating dial with a guide arc.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CompassDial(
     modifier: Modifier = Modifier,
     shape: CompassDialShape = CompassDialShape.Sunny,
     rotationDegrees: Float = 0f,
     headingDegrees: Float = 0f,
-    currentDirection: String = "N"
+    currentDirection: String = "N",
+    targetBearing: Float? = null
 ) {
+    // Derive displayed integer degree and 8-point direction label from the exact same rounded heading
+    val displayDegrees = roundedHeadingDegrees(headingDegrees)
+    val displayDirection = directionForRoundedHeading(displayDegrees)
+
+    val isOnTarget = targetBearing != null && angularDistanceDegrees(headingDegrees, targetBearing) <= 2.0f
+    val topMarkerColor by animateColorAsState(
+        targetValue = if (isOnTarget) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "top_marker_color"
+    )
+    val targetColor = MaterialTheme.colorScheme.tertiary
+    val northHighlightColor = MaterialTheme.colorScheme.primary
+    val labelDefaultColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+
+    // Reserve a small top inset inside the dial container for the fixed top heading tick
+    val dialPaddingForMarker = 14.dp
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
     ) {
-        // 1. Rotating Outer Dial: Surface shape and outer directional markers rotate together
+        // 1. Rotating Outer Dial (slightly inset so the fixed top marker clears the rim cleanly)
         Surface(
             shape = shape.shape,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                width = 1.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
             ),
             tonalElevation = 2.dp,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    // Inset symmetrically so the dial stays dead-center inside its bounding box
+                    val insetPx = dialPaddingForMarker.toPx()
+                    val scale = ((size.minDimension - insetPx * 2f) / size.minDimension).coerceAtLeast(0.5f)
+                    scaleX = scale
+                    scaleY = scale
                     rotationZ = -rotationDegrees
                 }
                 .testTag("compass_dial_surface")
@@ -116,26 +128,83 @@ fun CompassDial(
                 val sizePx = constraints.maxWidth.toFloat()
                 val radiusPx = sizePx / 2f
 
-                // All 8 Directional Labels positioned on the dial with shape-aware safe margins
-                DIRECTION_MARKERS.forEach { marker ->
-                    val radialDistancePx = when (shape) {
-                        CompassDialShape.Diamond -> {
-                            when (marker.category) {
-                                MarkerCategory.CARDINAL -> radiusPx * 0.77f
-                                MarkerCategory.DIAGONAL -> radiusPx * 0.59f
-                            }
-                        }
-                        CompassDialShape.Octagon -> radiusPx * 0.72f
-                        else -> radiusPx * 0.77f
+                // Optional subtle inner tick ring and target bearing marker rotating with the dial
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val r = size.minDimension / 2f
+
+                    // Subtle cardinal tick marks at outer safe ring (inside every shape valley)
+                    val tickOuter = r * 0.785f
+                    val tickInnerMinor = r * 0.755f
+                    val tickInnerMajor = r * 0.74f
+                    for (deg in 0 until 360 step 15) {
+                        val rad = Math.toRadians(deg.toDouble())
+                        val isCardinal = deg % 90 == 0
+                        val inner = if (isCardinal) tickInnerMajor else tickInnerMinor
+                        val start = Offset(
+                            cx + (inner * sin(rad)).toFloat(),
+                            cy - (inner * cos(rad)).toFloat()
+                        )
+                        val end = Offset(
+                            cx + (tickOuter * sin(rad)).toFloat(),
+                            cy - (tickOuter * cos(rad)).toFloat()
+                        )
+                        drawLine(
+                            color = if (deg == 0) {
+                                northHighlightColor
+                            } else {
+                                labelDefaultColor.copy(alpha = if (isCardinal) 0.5f else 0.2f)
+                            },
+                            start = start,
+                            end = end,
+                            strokeWidth = if (isCardinal) 3.dp.toPx() else 1.5.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
                     }
 
+                    // Saved target bearing pin on the rotating dial ring
+                    if (targetBearing != null) {
+                        val targetRad = Math.toRadians(targetBearing.toDouble())
+                        val markerR = r * 0.77f
+                        val tx = cx + (markerR * sin(targetRad)).toFloat()
+                        val ty = cy - (markerR * cos(targetRad)).toFloat()
+
+                        // Draw a crisp rounded diamond beacon pointing outward toward the top rim
+                        val diamondRadius = 7.dp.toPx()
+                        val pinPath = Path().apply {
+                            moveTo(tx, ty - diamondRadius)
+                            lineTo(tx + diamondRadius, ty)
+                            lineTo(tx, ty + diamondRadius)
+                            lineTo(tx - diamondRadius, ty)
+                            close()
+                        }
+                        drawPath(path = pinPath, color = targetColor)
+                        drawCircle(
+                            color = onSurfaceColor.copy(alpha = 0.2f),
+                            radius = diamondRadius + 3.dp.toPx(),
+                            center = Offset(tx, ty),
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                    }
+                }
+
+                // All 8 Directional Labels positioned at the exact same radius on every shape
+                val uniformRadiusPx = radiusPx * CompassDialGeometry.UNIFORM_LABEL_RADIUS_RATIO
+                CompassDialGeometry.DIRECTION_MARKERS.forEach { marker ->
                     val angleRad = Math.toRadians(marker.angleDegrees.toDouble())
-                    val xOffset = (radialDistancePx * sin(angleRad)).roundToInt()
-                    val yOffset = (-radialDistancePx * cos(angleRad)).roundToInt()
+                    val xOffset = (uniformRadiusPx * sin(angleRad)).roundToInt()
+                    val yOffset = (-uniformRadiusPx * cos(angleRad)).roundToInt()
 
                     val textStyle = when (marker.category) {
                         MarkerCategory.CARDINAL -> OuterCardinalDirectionTextStyle
                         MarkerCategory.DIAGONAL -> OuterDiagonalDirectionTextStyle
+                    }
+
+                    val labelColor = if (marker.label == "N") {
+                        northHighlightColor
+                    } else {
+                        labelDefaultColor
                     }
 
                     Box(
@@ -151,7 +220,7 @@ fun CompassDial(
                         Text(
                             text = marker.label,
                             style = textStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = labelColor,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -159,9 +228,33 @@ fun CompassDial(
             }
         }
 
-        // 2. Fixed Central Readout Area: Stays stable and centered, independent of dial rotation
-        // The central vertical axis is established strictly by the digit "0".
-        // The degree symbol "°" sits naturally attached to the upper-right without shifting the center axis of N and arrow.
+        // 2. Fixed Shortest-Path Guide Arc from top pointer to target bearing (when off target)
+        if (targetBearing != null && !isOnTarget) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val insetPx = dialPaddingForMarker.toPx()
+                        val scale = ((size.minDimension - insetPx * 2f) / size.minDimension).coerceAtLeast(0.5f)
+                        scaleX = scale
+                        scaleY = scale
+                    }
+            ) {
+                val arcR = size.minDimension / 2f * 0.77f
+                val signedDelta = ((targetBearing - rotationDegrees + 540f) % 360f + 360f) % 360f - 180f
+                drawArc(
+                    color = targetColor.copy(alpha = 0.35f),
+                    startAngle = -90f,
+                    sweepAngle = signedDelta,
+                    useCenter = false,
+                    topLeft = Offset(size.width / 2f - arcR, size.height / 2f - arcR),
+                    size = Size(arcR * 2f, arcR * 2f),
+                    style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        }
+
+        // 3. Fixed Central Readout Area: bold expressive degree, matched direction label, and restored center pointer arrow
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -172,57 +265,70 @@ fun CompassDial(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                // Degree value: "0" digit establishes the center axis; "°" is naturally attached to upper-right
-                Box(
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(contentAlignment = Alignment.Center) {
                     Text(
-                        text = "${headingDegrees.toInt()}",
-                        fontSize = 44.sp,
-                        lineHeight = 48.sp,
-                        fontWeight = FontWeight.Normal,
-                        letterSpacing = (-0.5).sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
+                        text = "$displayDegrees",
+                        fontFamily = PlusJakartaSans,
+                        fontSize = 52.sp,
+                        lineHeight = 56.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-1.5).sp,
+                        color = onSurfaceColor,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("heading_degrees_text")
                     )
                     Text(
                         text = "°",
-                        fontSize = 27.sp,
-                        lineHeight = 27.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        fontFamily = PlusJakartaSans,
+                        fontSize = 28.sp,
+                        lineHeight = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = topMarkerColor,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .offset(x = 8.dp, y = 0.dp)
+                            .offset(x = 12.dp, y = 2.dp)
                     )
                 }
 
                 Spacer(modifier = Modifier.height(2.dp))
 
-                // Center direction letter aligned directly with the center of the "0" digit
                 Text(
-                    text = currentDirection,
-                    fontSize = 28.sp,
-                    lineHeight = 32.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
+                    text = displayDirection,
+                    fontFamily = PlusJakartaSans,
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp,
+                    color = if (isOnTarget) targetColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("heading_direction_text")
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Compass Pointer arrow directly below on the exact same center axis
+                // Restored center compass pointer arrow pointing up
                 CompassPointer(
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(width = 16.dp, height = 20.dp)
+                    color = topMarkerColor,
+                    modifier = Modifier
+                        .size(width = 16.dp, height = 20.dp)
+                        .testTag("compass_center_arrow")
                 )
             }
         }
+
+        // 4. Small thin fixed tick at the top edge (12 o'clock) showing where the phone is pointing
+        TopHeadingTick(
+            color = topMarkerColor,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .size(width = 6.dp, height = 13.dp)
+                .testTag("compass_top_marker")
+        )
     }
 }
 
 /**
- * Minimal, clean compass pointer shape.
+ * Minimal, clean center compass pointer arrow pointing upward.
  * Mathematically symmetrical on the horizontal X center axis.
  */
 @Composable
@@ -243,5 +349,27 @@ private fun CompassPointer(
         }
 
         drawPath(path = path, color = color)
+    }
+}
+
+/**
+ * Small thin fixed tick at the top edge (12 o'clock) of the dial as the heading marker.
+ */
+@Composable
+private fun TopHeadingTick(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val cx = size.width / 2f
+        val strokeW = 2.5.dp.toPx()
+        val pad = strokeW / 2f
+        drawLine(
+            color = color,
+            start = Offset(cx, pad),
+            end = Offset(cx, size.height - pad),
+            strokeWidth = strokeW,
+            cap = StrokeCap.Round
+        )
     }
 }

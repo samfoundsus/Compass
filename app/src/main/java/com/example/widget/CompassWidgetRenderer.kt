@@ -11,6 +11,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import com.example.sensor.directionForRoundedHeading
+import com.example.sensor.roundedHeadingDegrees
 import com.example.ui.compass.CompassDialShape
 import com.example.ui.theme.AppThemeState
 import com.example.ui.theme.MdDarkPrimary
@@ -18,13 +20,13 @@ import com.example.ui.theme.MdLightPrimary
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.blendColor
 import kotlin.math.cos
-import kotlin.math.min
 import kotlin.math.sin
 
 /**
  * High-quality bitmap renderer for the Native Compass AppWidget.
- * Reuses the exact mathematical geometry, direction label positioning, upright text behavior,
- * and Material You dynamic color / AMOLED dark theme treatment from the main Compass app.
+ * Shares exact geometry, uniform 8-label radius, rounded degree/direction consistency,
+ * fixed top heading marker, and Material You dynamic color / AMOLED dark theme treatment
+ * with the main Compass app.
  */
 object CompassWidgetRenderer {
 
@@ -39,6 +41,9 @@ object CompassWidgetRenderer {
     ): Bitmap {
         val bitmap = Bitmap.createBitmap(BITMAP_SIZE, BITMAP_SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+
+        val displayDegrees = roundedHeadingDegrees(headingDegrees)
+        val displayDirection = directionForRoundedHeading(displayDegrees)
 
         val isDark = when (AppThemeState.themeMode) {
             ThemeMode.SYSTEM -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -70,9 +75,9 @@ object CompassWidgetRenderer {
         }
 
         val outlineColorArgb = if (isDark) {
-            blendColor(Color(0xFF1E222D), dynamicPrimary, 0.15f).copy(alpha = 0.35f).toArgb()
+            blendColor(Color(0xFF1E222D), dynamicPrimary, 0.15f).copy(alpha = 0.45f).toArgb()
         } else {
-            blendColor(Color(0xFFD6D9E0), dynamicPrimary, 0.05f).copy(alpha = 0.35f).toArgb()
+            blendColor(Color(0xFFD6D9E0), dynamicPrimary, 0.05f).copy(alpha = 0.45f).toArgb()
         }
 
         val onSurfaceArgb = if (isDark) {
@@ -98,41 +103,48 @@ object CompassWidgetRenderer {
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = outlineColorArgb
-            strokeWidth = 2.5f
+            strokeWidth = 3f
         }
 
         val cardinalTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = onSurfaceVariantArgb
-            textSize = BITMAP_SIZE * 0.076f
+            textSize = BITMAP_SIZE * 0.072f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+
+        val northTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = primaryArgb
+            textSize = BITMAP_SIZE * 0.072f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
 
         val diagonalTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = onSurfaceVariantArgb
-            textSize = BITMAP_SIZE * 0.066f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            textSize = BITMAP_SIZE * 0.058f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
 
         val degreeValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = onSurfaceArgb
-            textSize = BITMAP_SIZE * 0.122f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            textSize = BITMAP_SIZE * 0.145f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
-            letterSpacing = -0.02f
+            letterSpacing = -0.03f
         }
 
         val degreeSymbolPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = onSurfaceArgb
-            textSize = BITMAP_SIZE * 0.074f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            color = primaryArgb
+            textSize = BITMAP_SIZE * 0.082f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.LEFT
         }
 
         val directionTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = onSurfaceVariantArgb
-            textSize = BITMAP_SIZE * 0.078f
+            textSize = BITMAP_SIZE * 0.076f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
@@ -142,8 +154,8 @@ object CompassWidgetRenderer {
             style = Paint.Style.FILL
         }
 
-        // 3. Layout & Geometry Calculations
-        val padding = BITMAP_SIZE * 0.035f
+        // 3. Layout & Geometry Calculations (symmetrical inset reserves room for fixed top marker)
+        val padding = BITMAP_SIZE * 0.068f
         val dialSize = BITMAP_SIZE - 2 * padding
         val radius = dialSize / 2f
         val cx = BITMAP_SIZE / 2f
@@ -160,8 +172,7 @@ object CompassWidgetRenderer {
         canvas.drawPath(dialPath, fillPaint)
         canvas.drawPath(dialPath, strokePaint)
 
-        // 5. Draw 8 Directional Markers (N, NE, E, SE, S, SW, W, NW)
-        // Position rotates with dial, but text remains upright!
+        // 5. Draw 8 Directional Markers at the exact same uniform radius on every shape
         CompassDialGeometry.DIRECTION_MARKERS.forEach { marker ->
             val radialDist = CompassDialGeometry.getRadialDistance(shape, radius, marker.category)
             val netAngleDeg = marker.angleDegrees - rotationDegrees
@@ -169,30 +180,31 @@ object CompassWidgetRenderer {
             val markerX = cx + (radialDist * sin(angleRad)).toFloat()
             val markerY = cy - (radialDist * cos(angleRad)).toFloat()
 
-            val textPaint = if (marker.category == MarkerCategory.CARDINAL) cardinalTextPaint else diagonalTextPaint
+            val textPaint = when {
+                marker.label == "N" -> northTextPaint
+                marker.category == MarkerCategory.CARDINAL -> cardinalTextPaint
+                else -> diagonalTextPaint
+            }
             val verticalOffset = (textPaint.descent() + textPaint.ascent()) / 2f
 
             canvas.drawText(marker.label, markerX, markerY - verticalOffset, textPaint)
         }
 
-        // 6. Draw Fixed Central Readout ("0°", "N", pointer arrow)
-        val degreeStr = headingDegrees.toInt().toString()
+        // 6. Draw Fixed Central Readout (centered bold degree, matched direction, and restored upward pointer arrow)
+        val degreeStr = displayDegrees.toString()
         val degreeValWidth = degreeValuePaint.measureText(degreeStr)
         val degreeY = cy - BITMAP_SIZE * 0.045f
 
-        // Centered "0" degree digit
         canvas.drawText(degreeStr, cx, degreeY, degreeValuePaint)
 
-        // "°" symbol attached to top-right of degree value
         val symbolX = cx + (degreeValWidth / 2f) + (BITMAP_SIZE * 0.012f)
-        val symbolY = degreeY - (BITMAP_SIZE * 0.040f)
+        val symbolY = degreeY - (BITMAP_SIZE * 0.048f)
         canvas.drawText("°", symbolX, symbolY, degreeSymbolPaint)
 
-        // Center direction text
         val dirY = cy + (BITMAP_SIZE * 0.045f)
-        canvas.drawText(currentDirection, cx, dirY, directionTextPaint)
+        canvas.drawText(displayDirection, cx, dirY, directionTextPaint)
 
-        // Pointer Arrow
+        // Restored center compass pointer arrow pointing up
         val arrowTop = dirY + (BITMAP_SIZE * 0.020f)
         val arrowW = BITMAP_SIZE * 0.042f
         val arrowH = BITMAP_SIZE * 0.052f
@@ -205,6 +217,17 @@ object CompassWidgetRenderer {
             close()
         }
         canvas.drawPath(arrowPath, pointerPaint)
+
+        // 7. Draw Small Thin Fixed Tick at the top edge (12 o'clock)
+        val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = primaryArgb
+            style = Paint.Style.STROKE
+            strokeWidth = BITMAP_SIZE * 0.010f
+            strokeCap = Paint.Cap.ROUND
+        }
+        val tickStartY = BITMAP_SIZE * 0.016f
+        val tickEndY = BITMAP_SIZE * 0.056f
+        canvas.drawLine(cx, tickStartY, cx, tickEndY, tickPaint)
 
         return bitmap
     }

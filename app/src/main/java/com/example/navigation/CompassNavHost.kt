@@ -1,13 +1,14 @@
 package com.example.navigation
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntOffset
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -15,9 +16,15 @@ import androidx.navigation.compose.rememberNavController
 import com.example.ui.compass.CompassScreen
 import com.example.ui.settings.SettingsScreen
 
-private const val SLIDE_DURATION = 320
-private const val FADE_IN_DURATION = 280
-private const val FADE_OUT_DURATION = 240
+private val ExpressiveSlideSpring = spring<IntOffset>(
+    dampingRatio = 0.86f,
+    stiffness = Spring.StiffnessMediumLow
+)
+
+private val ExpressiveFadeSpring = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessMedium
+)
 
 @Composable
 fun CompassNavHost(
@@ -31,27 +38,27 @@ fun CompassNavHost(
         modifier = modifier,
         enterTransition = {
             slideInHorizontally(
-                initialOffsetX = { (it * 0.35f).toInt() },
-                animationSpec = tween(SLIDE_DURATION, easing = FastOutSlowInEasing)
-            ) + fadeIn(animationSpec = tween(FADE_IN_DURATION, easing = FastOutSlowInEasing))
+                initialOffsetX = { (it * 0.30f).toInt() },
+                animationSpec = ExpressiveSlideSpring
+            ) + fadeIn(animationSpec = ExpressiveFadeSpring)
         },
         exitTransition = {
             slideOutHorizontally(
-                targetOffsetX = { -(it * 0.25f).toInt() },
-                animationSpec = tween(SLIDE_DURATION, easing = FastOutSlowInEasing)
-            ) + fadeOut(animationSpec = tween(FADE_OUT_DURATION, easing = FastOutSlowInEasing))
+                targetOffsetX = { -(it * 0.22f).toInt() },
+                animationSpec = ExpressiveSlideSpring
+            ) + fadeOut(animationSpec = ExpressiveFadeSpring)
         },
         popEnterTransition = {
             slideInHorizontally(
-                initialOffsetX = { -(it * 0.25f).toInt() },
-                animationSpec = tween(SLIDE_DURATION, easing = FastOutSlowInEasing)
-            ) + fadeIn(animationSpec = tween(FADE_IN_DURATION, easing = FastOutSlowInEasing))
+                initialOffsetX = { -(it * 0.22f).toInt() },
+                animationSpec = ExpressiveSlideSpring
+            ) + fadeIn(animationSpec = ExpressiveFadeSpring)
         },
         popExitTransition = {
             slideOutHorizontally(
-                targetOffsetX = { (it * 0.35f).toInt() },
-                animationSpec = tween(SLIDE_DURATION, easing = FastOutSlowInEasing)
-            ) + fadeOut(animationSpec = tween(FADE_OUT_DURATION, easing = FastOutSlowInEasing))
+                targetOffsetX = { (it * 0.30f).toInt() },
+                animationSpec = ExpressiveSlideSpring
+            ) + fadeOut(animationSpec = ExpressiveFadeSpring)
         }
     ) {
         composable(route = Screen.Compass.route) {

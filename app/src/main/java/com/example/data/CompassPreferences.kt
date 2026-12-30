@@ -13,10 +13,11 @@ import com.example.ui.compass.CompassDialSettings
 import com.example.ui.compass.CompassDialShape
 import com.example.ui.theme.AppThemeState
 import com.example.ui.theme.ThemeMode
+import kotlin.math.abs
 
 /**
- * Persistence layer for appearance, compass reference, smoothing, haptics, and dial preferences
- * using SharedPreferences with observable Compose states for immediate UI reactivity.
+ * Persistence layer for appearance, compass reference, smoothing, haptics, dial shape,
+ * saved target bearing, and location telemetry using SharedPreferences with observable Compose states.
  */
 object CompassPreferences {
     private const val PREFS_NAME = "compass_preferences"
@@ -27,6 +28,8 @@ object CompassPreferences {
     private const val KEY_SMOOTHING_MODE = "smoothing_mode"
     private const val KEY_HAPTICS_ENABLED = "haptics_enabled"
     private const val KEY_SAVED_DECLINATION = "saved_declination"
+    private const val KEY_TARGET_BEARING = "target_bearing"
+    private const val NO_TARGET_BEARING = -1f
 
     private var prefs: SharedPreferences? = null
 
@@ -36,6 +39,14 @@ object CompassPreferences {
     var hapticsEnabled by mutableStateOf(true)
     var declination by mutableFloatStateOf(0f)
     var declinationStatus by mutableStateOf("Location required")
+    var targetBearing by mutableStateOf<Float?>(null)
+
+    // Location telemetry (only populated and shown when location permission is granted)
+    var hasLocationPermission by mutableStateOf(false)
+    var latitude by mutableStateOf<Double?>(null)
+    var longitude by mutableStateOf<Double?>(null)
+    var altitudeMeters by mutableStateOf<Double?>(null)
+    var hasAltitude by mutableStateOf(false)
 
     fun init(context: Context) {
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -65,8 +76,11 @@ object CompassPreferences {
             NorthReference.valueOf(savedNorthRef ?: NorthReference.MAGNETIC.name)
         }.getOrDefault(NorthReference.MAGNETIC)
 
+        val granted = LocationDeclinationManager.hasLocationPermission(context)
+        hasLocationPermission = granted
+
         // If True North was saved but permission is not granted, fall back to Magnetic
-        if (loadedRef == NorthReference.TRUE_NORTH && !LocationDeclinationManager.hasLocationPermission(context)) {
+        if (loadedRef == NorthReference.TRUE_NORTH && !granted) {
             northReference = NorthReference.MAGNETIC
             sp.edit().putString(KEY_NORTH_REF, NorthReference.MAGNETIC.name).apply()
         } else {
@@ -82,7 +96,11 @@ object CompassPreferences {
         // 6. Haptic Feedback (defaults to true)
         hapticsEnabled = sp.getBoolean(KEY_HAPTICS_ENABLED, true)
 
-        // 7. Declination calculation if location is available
+        // 7. Saved target bearing (optional)
+        val savedTarget = sp.getFloat(KEY_TARGET_BEARING, NO_TARGET_BEARING)
+        targetBearing = if (savedTarget in 0f..360f) (savedTarget % 360f) else null
+
+        // 8. Declination & coordinates if location permission is granted
         declination = sp.getFloat(KEY_SAVED_DECLINATION, 0f)
         updateDeclinationFromLocation(context)
     }
@@ -133,8 +151,22 @@ object CompassPreferences {
         prefs?.edit()?.putBoolean(KEY_HAPTICS_ENABLED, enabled)?.apply()
     }
 
+    fun setTargetBearingValue(bearing: Float?) {
+        if (bearing == null || !bearing.isFinite()) {
+            targetBearing = null
+            prefs?.edit()?.putFloat(KEY_TARGET_BEARING, NO_TARGET_BEARING)?.apply()
+        } else {
+            val normalized = (bearing % 360f + 360f) % 360f
+            targetBearing = normalized
+            prefs?.edit()?.putFloat(KEY_TARGET_BEARING, normalized)?.apply()
+        }
+    }
+
     fun checkAndEnforcePermissionState(context: Context) {
-        if (!LocationDeclinationManager.hasLocationPermission(context)) {
+        val granted = LocationDeclinationManager.hasLocationPermission(context)
+        hasLocationPermission = granted
+        if (!granted) {
+            clearLocationCoordinates()
             if (northReference == NorthReference.TRUE_NORTH) {
                 setNorthReferenceMode(NorthReference.MAGNETIC, context)
             }
@@ -149,7 +181,10 @@ object CompassPreferences {
     }
 
     fun updateDeclinationFromLocation(context: Context) {
-        if (!LocationDeclinationManager.hasLocationPermission(context)) {
+        val granted = LocationDeclinationManager.hasLocationPermission(context)
+        hasLocationPermission = granted
+        if (!granted) {
+            clearLocationCoordinates()
             declinationStatus = if (declination != 0f) {
                 formatDeclination(declination) + " (Cached)"
             } else {
@@ -158,14 +193,18 @@ object CompassPreferences {
             return
         }
 
-        // Display current status or cached while requesting
-        if (declination != 0f) {
-            declinationStatus = formatDeclination(declination)
+        declinationStatus = if (declination != 0f) {
+            formatDeclination(declination)
         } else {
-            declinationStatus = "Locating..."
+            "Locating..."
         }
 
         LocationDeclinationManager.requestLocation(context) { location ->
+            latitude = location.latitude
+            longitude = location.longitude
+            hasAltitude = location.hasAltitude()
+            altitudeMeters = if (location.hasAltitude()) location.altitude else null
+
             val computedDeclination = LocationDeclinationManager.calculateDeclination(location)
             declination = computedDeclination
             prefs?.edit()?.putFloat(KEY_SAVED_DECLINATION, computedDeclination)?.apply()
@@ -173,9 +212,25 @@ object CompassPreferences {
         }
     }
 
+    private fun clearLocationCoordinates() {
+        latitude = null
+        longitude = null
+        altitudeMeters = null
+        hasAltitude = false
+    }
+
     private fun formatDeclination(dec: Float): String {
         val sign = if (dec >= 0) "+" else "-"
         val direction = if (dec >= 0) "E" else "W"
-        return String.format(java.util.Locale.US, "%s%.1f° %s", sign, kotlin.math.abs(dec), direction)
+        return String.format(java.util.Locale.US, "%s%.1f° %s", sign, abs(dec), direction)
+    }
+
+    fun formatCoordinate(value: Double, isLatitude: Boolean): String {
+        val suffix = if (isLatitude) {
+            if (value >= 0) "N" else "S"
+        } else {
+            if (value >= 0) "E" else "W"
+        }
+        return String.format(java.util.Locale.US, "%.4f° %s", abs(value), suffix)
     }
 }

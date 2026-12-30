@@ -19,18 +19,14 @@ import kotlin.math.sqrt
 
 /**
  * Manages device hardware sensors (Rotation Vector with Accelerometer + Magnetometer fallback)
- * to stream orientation, heading in degrees [0, 360), and 8-way compass sectors.
- * Integrates North Reference (Magnetic vs True), location-based declination, smoothing modes,
- * and cardinal haptic feedback.
+ * to stream orientation, heading in degrees [0, 360), matched 8-point direction label,
+ * pitch/roll level angles, accuracy, and haptic feedback.
  */
 class OrientationSensorManager(private val context: Context) {
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val hapticFeedbackHelper = HapticFeedbackHelper(context)
 
-    /**
-     * Checks if the device has either Rotation Vector sensor or Accelerometer + Magnetometer.
-     */
     fun hasOrientationSensors(): Boolean {
         val sm = sensorManager ?: return false
         val rotationVectorSensor = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
@@ -41,10 +37,6 @@ class OrientationSensorManager(private val context: Context) {
         return accelerometer != null && magnetometer != null
     }
 
-    /**
-     * Streams real-time compass orientation updates in a lifecycle-safe Coroutines Flow.
-     * Starts listening when collected and unregisters listener immediately upon completion.
-     */
     fun getOrientationFlow(): Flow<CompassState> = callbackFlow {
         val sm = sensorManager
         if (sm == null || !hasOrientationSensors()) {
@@ -67,50 +59,124 @@ class OrientationSensorManager(private val context: Context) {
         var hasGeomagnetic = false
 
         val headingFilter = AdaptiveHeadingFilter(CompassPreferences.smoothingMode)
-        var currentDirection = "N"
         var lastEmittedHeading = -1f
-        var currentAccuracy = SensorManager.SENSOR_STATUS_ACCURACY_HIGH
+        var lastEmittedPitch = 0f
+        var lastEmittedRoll = 0f
+        var lastEmittedAccuracy = SensorManager.SENSOR_STATUS_ACCURACY_HIGH
+
+        var latestMagneticHeading = 0f
+        var latestEffectiveHeading = 0f
+        var latestTrueHeading = 0f
+        var latestPitch = 0f
+        var latestRoll = 0f
+
+        var rotationVectorAccuracy = SensorManager.SENSOR_STATUS_ACCURACY_HIGH
+        var magnetometerAccuracy = SensorManager.SENSOR_STATUS_ACCURACY_HIGH
+        var hasMagnetometer = magnetometerSensor != null
         var magneticFieldStrength = 45f
+
+        fun effectiveAccuracy(): Int {
+            return if (hasMagnetometer) {
+                minOf(rotationVectorAccuracy, magnetometerAccuracy)
+            } else {
+                rotationVectorAccuracy
+            }
+        }
+
+        fun emitState(force: Boolean = false) {
+            val roundedHeading = roundedHeadingDegrees(latestEffectiveHeading)
+            val direction = directionForRoundedHeading(roundedHeading)
+            val accuracy = effectiveAccuracy()
+
+            val headingDelta = if (lastEmittedHeading < 0f) 999f else {
+                abs((latestEffectiveHeading - lastEmittedHeading + 540f) % 360f - 180f)
+            }
+            val tiltChanged = abs(latestPitch - lastEmittedPitch) >= 0.3f ||
+                abs(latestRoll - lastEmittedRoll) >= 0.3f
+            val accuracyChanged = accuracy != lastEmittedAccuracy
+
+            if (force || headingDelta >= 0.05f || tiltChanged || accuracyChanged) {
+                lastEmittedHeading = latestEffectiveHeading
+                lastEmittedPitch = latestPitch
+                lastEmittedRoll = latestRoll
+                lastEmittedAccuracy = accuracy
+
+                trySend(
+                    CompassState(
+                        heading = latestEffectiveHeading,
+                        magneticHeading = latestMagneticHeading,
+                        trueHeading = latestTrueHeading,
+                        declination = CompassPreferences.declination,
+                        northReference = CompassPreferences.northReference,
+                        direction = direction,
+                        isSensorAvailable = true,
+                        accuracy = accuracy,
+                        fieldStrengthMicroTesla = magneticFieldStrength,
+                        pitchDegrees = latestPitch,
+                        rollDegrees = latestRoll
+                    )
+                )
+            }
+        }
+
+        fun applyOrientationAngles(angles: FloatArray): Float? {
+            val rawAzimuthDeg = Math.toDegrees(angles[0].toDouble()).toFloat()
+            val rawPitchDeg = Math.toDegrees(angles[1].toDouble()).toFloat()
+            val rawRollDeg = Math.toDegrees(angles[2].toDouble()).toFloat()
+
+            if (rawPitchDeg.isFinite()) {
+                // Smooth lightly to keep bubble level steady yet responsive
+                latestPitch = latestPitch + 0.25f * (rawPitchDeg - latestPitch)
+            }
+            if (rawRollDeg.isFinite()) {
+                latestRoll = latestRoll + 0.25f * (rawRollDeg - latestRoll)
+            }
+
+            return if (rawAzimuthDeg.isFinite()) {
+                (rawAzimuthDeg + 360f) % 360f
+            } else null
+        }
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 var rawHeading: Float? = null
 
-                if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
-                    currentAccuracy = event.accuracy
-                    runCatching {
-                        SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-                        remapForDisplayRotation(rotationMatrix, remappedMatrix)
-                        SensorManager.getOrientation(remappedMatrix, orientationAngles)
-                        val rawAzimuthDeg = Math.toDegrees(orientationAngles[0].toDouble()).toFloat()
-                        if (rawAzimuthDeg.isFinite() && !rawAzimuthDeg.isNaN()) {
-                            rawHeading = (rawAzimuthDeg + 360f) % 360f
+                when (event.sensor.type) {
+                    Sensor.TYPE_ROTATION_VECTOR -> {
+                        rotationVectorAccuracy = event.accuracy
+                        runCatching {
+                            SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+                            remapForDisplayRotation(rotationMatrix, remappedMatrix)
+                            SensorManager.getOrientation(remappedMatrix, orientationAngles)
+                            rawHeading = applyOrientationAngles(orientationAngles)
                         }
                     }
-                } else if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
-                    System.arraycopy(event.values, 0, gravityValues, 0, minOf(event.values.size, 3))
-                    hasGravity = true
-                    if (hasGeomagnetic) {
-                        rawHeading = computeHeadingFromGravityAndGeomagnetic()
+                    Sensor.TYPE_ACCELEROMETER -> {
+                        System.arraycopy(event.values, 0, gravityValues, 0, minOf(event.values.size, 3))
+                        hasGravity = true
+                        if (hasGeomagnetic) {
+                            rawHeading = computeHeadingFromGravityAndGeomagnetic()
+                        }
                     }
-                } else if (event.sensor.type == Sensor.TYPE_MAGNETIC_FIELD) {
-                    currentAccuracy = event.accuracy
-                    System.arraycopy(event.values, 0, geomagneticValues, 0, minOf(event.values.size, 3))
-                    hasGeomagnetic = true
+                    Sensor.TYPE_MAGNETIC_FIELD -> {
+                        magnetometerAccuracy = event.accuracy
+                        System.arraycopy(event.values, 0, geomagneticValues, 0, minOf(event.values.size, 3))
+                        hasGeomagnetic = true
 
-                    // Calculate total magnetic field magnitude
-                    val magX = event.values[0]
-                    val magY = event.values[1]
-                    val magZ = event.values[2]
-                    magneticFieldStrength = sqrt(magX * magX + magY * magY + magZ * magZ)
+                        val magX = event.values[0]
+                        val magY = event.values[1]
+                        val magZ = event.values[2]
+                        magneticFieldStrength = sqrt(magX * magX + magY * magY + magZ * magZ)
 
-                    if (hasGravity) {
-                        rawHeading = computeHeadingFromGravityAndGeomagnetic()
+                        if (hasGravity && rotationVectorSensor == null) {
+                            rawHeading = computeHeadingFromGravityAndGeomagnetic()
+                        } else if (event.accuracy != lastEmittedAccuracy) {
+                            emitState(force = true)
+                        }
                     }
                 }
 
                 rawHeading?.let { headingValue ->
-                    // Keep smoothing mode in sync with preferences
                     headingFilter.setSmoothingMode(CompassPreferences.smoothingMode)
 
                     val smoothedMagnetic = headingFilter.filter(headingValue)
@@ -124,34 +190,29 @@ class OrientationSensorManager(private val context: Context) {
                         smoothedMagnetic
                     }
 
-                    currentDirection = calculateDirectionSector(effectiveHeading, currentDirection)
+                    latestMagneticHeading = smoothedMagnetic
+                    latestTrueHeading = trueHeading
+                    latestEffectiveHeading = effectiveHeading
 
-                    // Trigger haptic feedback when crossing cardinal directions
-                    hapticFeedbackHelper.onHeadingChanged(effectiveHeading, CompassPreferences.hapticsEnabled)
+                    hapticFeedbackHelper.onHeadingChanged(
+                        heading = effectiveHeading,
+                        enabled = CompassPreferences.hapticsEnabled,
+                        targetBearing = CompassPreferences.targetBearing
+                    )
 
-                    // Optimize emission: publish when heading difference >= 0.05° or sector changes
-                    val deltaSinceLast = abs((effectiveHeading - lastEmittedHeading + 540f) % 360f - 180f)
-                    if (lastEmittedHeading < 0f || deltaSinceLast >= 0.05f) {
-                        lastEmittedHeading = effectiveHeading
-                        trySend(
-                            CompassState(
-                                heading = effectiveHeading,
-                                magneticHeading = smoothedMagnetic,
-                                trueHeading = trueHeading,
-                                declination = declination,
-                                northReference = activeNorthRef,
-                                direction = currentDirection,
-                                isSensorAvailable = true,
-                                accuracy = currentAccuracy,
-                                fieldStrengthMicroTesla = magneticFieldStrength
-                            )
-                        )
-                    }
+                    emitState()
                 }
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
-                currentAccuracy = accuracy
+                when (sensor?.type) {
+                    Sensor.TYPE_MAGNETIC_FIELD -> magnetometerAccuracy = accuracy
+                    Sensor.TYPE_ROTATION_VECTOR -> rotationVectorAccuracy = accuracy
+                    else -> {
+                        rotationVectorAccuracy = accuracy
+                    }
+                }
+                emitState(force = true)
             }
 
             private fun computeHeadingFromGravityAndGeomagnetic(): Float? {
@@ -161,10 +222,7 @@ class OrientationSensorManager(private val context: Context) {
                     if (SensorManager.getRotationMatrix(r, i, gravityValues, geomagneticValues)) {
                         remapForDisplayRotation(r, remappedMatrix)
                         SensorManager.getOrientation(remappedMatrix, orientationAngles)
-                        val rawAzimuthDeg = Math.toDegrees(orientationAngles[0].toDouble()).toFloat()
-                        if (rawAzimuthDeg.isFinite() && !rawAzimuthDeg.isNaN()) {
-                            (rawAzimuthDeg + 360f) % 360f
-                        } else null
+                        applyOrientationAngles(orientationAngles)
                     } else null
                 }.getOrNull()
             }
@@ -175,9 +233,8 @@ class OrientationSensorManager(private val context: Context) {
             registeredAny = sm.registerListener(listener, rotationVectorSensor, SensorManager.SENSOR_DELAY_GAME)
         }
 
-        // Always register magnetic field sensor if available to monitor field strength & calibration accuracy
         if (magnetometerSensor != null && rotationVectorSensor != null) {
-            sm.registerListener(listener, magnetometerSensor, SensorManager.SENSOR_DELAY_UI)
+            hasMagnetometer = sm.registerListener(listener, magnetometerSensor, SensorManager.SENSOR_DELAY_UI)
         }
 
         if (!registeredAny) {
@@ -187,6 +244,7 @@ class OrientationSensorManager(private val context: Context) {
             val regMag = if (magnetometerSensor != null) {
                 sm.registerListener(listener, magnetometerSensor, SensorManager.SENSOR_DELAY_GAME)
             } else false
+            hasMagnetometer = regMag
             registeredAny = regAccel && regMag
         }
 

@@ -51,7 +51,7 @@
     <string name="settings_smoothing_low">Responsive</string>
     <string name="settings_smoothing_low_desc">Responsive — Snappy tracking with minimal filtering.</string>
     <string name="settings_haptics_title">Haptic Feedback</string>
-    <string name="settings_haptics_desc">Vibrate lightly when crossing cardinal directions (N, E, S, W).</string>
+    <string name="settings_haptics_desc">Vibrate lightly on cardinal directions (N, E, S, W) and when facing a saved target bearing.</string>
     <string name="settings_dial_shape_title">Dial Shape</string>
     <string name="settings_dial_shape_desc">Sunny</string>
     
@@ -68,6 +68,33 @@
     <string name="calibration_field_strength">Magnetic Field: %1$.1f µT</string>
     <string name="calibration_field_normal">Normal Earth magnetic field is typically 25 to 65 µT.</string>
     <string name="calibration_done">Done</string>
+
+    <!-- Low Accuracy Banner -->
+    <string name="compass_low_accuracy_banner">Low accuracy, move your phone in a figure 8</string>
+
+    <!-- Bubble Level -->
+    <string name="level_label_flat">Flat</string>
+    <string name="level_label_tilt">%1$d° tilt</string>
+    <string name="level_content_desc">Bubble level indicator showing phone tilt</string>
+
+    <!-- Target Bearing -->
+    <string name="target_bearing_dialog_title">Target Bearing</string>
+    <string name="target_bearing_dialog_desc">Save a bearing (0°–359°) to show on the dial. Your phone vibrates when facing it if haptics are enabled.</string>
+    <string name="target_bearing_input_label">Bearing (degrees)</string>
+    <string name="target_bearing_use_current">Use current (%1$d°)</string>
+    <string name="target_bearing_save">Save</string>
+    <string name="target_bearing_clear">Clear</string>
+    <string name="target_bearing_chip">Target %1$d°</string>
+    <string name="target_bearing_on_target">On target %1$d°</string>
+    <string name="target_bearing_delta">%1$d° away</string>
+    <string name="action_clear_target">Clear target bearing</string>
+    <string name="action_cancel">Cancel</string>
+
+    <!-- Coordinates -->
+    <string name="coordinates_locating">Getting coordinates…</string>
+    <string name="coordinates_altitude_meters">%1$d m</string>
+    <string name="coordinates_altitude_unavailable">—</string>
+    <string name="coordinates_content_desc">Current location coordinates and altitude</string>
     
     <!-- Location Dialog -->
     <string name="location_permission_dialog_title">Location Permission Required</string>
@@ -80,7 +107,7 @@
     <string name="settings_version_title">Version</string>
     <string name="settings_version_desc">1.0.0</string>
     <string name="settings_architecture_title">Architecture</string>
-    <string name="settings_architecture_desc">Jetpack Compose • Material 3 • Edge-to-Edge</string>
+    <string name="settings_architecture_desc">Jetpack Compose • Material 3 Expressive • Edge-to-Edge</string>
 
     <!-- Widget -->
     <string name="widget_name">Compass</string>

@@ -193,16 +193,14 @@ object CompassDialGeometry {
         return path
     }
 
+    /**
+     * Uniform radius ratio used for all 8 direction labels (N, NE, E, SE, S, SW, W, NW)
+     * across every dial and widget shape. Chosen to sit cleanly inside Diamond's valleys
+     * (0.82 * R) while forming a symmetrical circle on Sunny, Circle, and Octagon.
+     */
+    const val UNIFORM_LABEL_RADIUS_RATIO = 0.63f
+
     fun getRadialDistance(shape: CompassDialShape, radius: Float, category: MarkerCategory): Float {
-        return when (shape) {
-            is CompassDialShape.Diamond -> {
-                when (category) {
-                    MarkerCategory.CARDINAL -> radius * 0.77f
-                    MarkerCategory.DIAGONAL -> radius * 0.59f
-                }
-            }
-            is CompassDialShape.Octagon -> radius * 0.72f
-            else -> radius * 0.77f
-        }
+        return radius * UNIFORM_LABEL_RADIUS_RATIO
     }
 }

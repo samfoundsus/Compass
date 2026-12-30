@@ -147,8 +147,11 @@ object CompassWidgetUpdateManager {
         val heading = state.heading
         val headingDelta = abs((heading - lastRenderedHeading + 540f) % 360f - 180f)
 
-        // Throttle updates: permit if interval has elapsed or noticeable heading change occurs
-        if (now - lastRenderTimeMs < MIN_FRAME_INTERVAL_MS && headingDelta < 0.25f) {
+        // Throttle updates: skip tilt-only events where heading didn't move noticeably
+        if (headingDelta < 0.25f) {
+            return
+        }
+        if (now - lastRenderTimeMs < MIN_FRAME_INTERVAL_MS && headingDelta < 1.0f) {
             return
         }
 
@@ -201,6 +204,7 @@ object CompassWidgetUpdateManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+        views.setOnClickPendingIntent(R.id.widget_dial_image, pendingIntent)
 
         appWidgetManager.updateAppWidget(widgetId, views)
     }

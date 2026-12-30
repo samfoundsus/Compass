@@ -2,7 +2,10 @@ package com.example
 
 import com.example.sensor.AdaptiveHeadingFilter
 import com.example.sensor.SmoothingMode
+import com.example.sensor.angularDistanceDegrees
 import com.example.sensor.calculateDirectionSector
+import com.example.sensor.directionForRoundedHeading
+import com.example.sensor.roundedHeadingDegrees
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -81,6 +84,25 @@ class ExampleUnitTest {
         // When crossing past 23.5°, transitions to "NE"
         val sectorAfterThreshold = calculateDirectionSector(heading = 23.6f, currentSector = "N", hysteresisDeg = 1.0f)
         assertEquals("NE", sectorAfterThreshold)
+    }
+
+    @Test
+    fun testRoundedHeadingMatchesDirectionLabel() {
+        assertEquals(291, roundedHeadingDegrees(291.4f))
+        assertEquals("W", directionForRoundedHeading(291))
+        assertEquals("W", directionForRoundedHeading(292))
+        assertEquals("NW", directionForRoundedHeading(293))
+        assertEquals(0, roundedHeadingDegrees(359.7f))
+        assertEquals("N", directionForRoundedHeading(roundedHeadingDegrees(359.7f)))
+        assertEquals("N", directionForRoundedHeading(22))
+        assertEquals("NE", directionForRoundedHeading(23))
+    }
+
+    @Test
+    fun testAngularDistanceWrapsAcrossZero() {
+        assertEquals(2f, angularDistanceDegrees(359f, 1f), 0.01f)
+        assertEquals(2f, angularDistanceDegrees(1f, 359f), 0.01f)
+        assertEquals(180f, angularDistanceDegrees(0f, 180f), 0.01f)
     }
 
     @Test

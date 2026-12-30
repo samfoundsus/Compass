@@ -8,8 +8,9 @@ import android.os.VibratorManager
 import kotlin.math.abs
 
 /**
- * Handles haptic tick feedback when the heading crosses cardinal directions (N, E, S, W).
- * Implements a hysteresis deadband lock to prevent repeated vibrations from sensor noise.
+ * Handles haptic feedback when crossing cardinal directions (N, E, S, W)
+ * and when aligning with a saved target bearing.
+ * Implements hysteresis deadband locks to prevent repeated vibrations from sensor noise.
  */
 class HapticFeedbackHelper(private val context: Context) {
 
@@ -22,20 +23,44 @@ class HapticFeedbackHelper(private val context: Context) {
     }
 
     private var activeCardinalZone: Int? = null // 0 for N, 90 for E, 180 for S, 270 for W
+    private var isTargetBearingLockedOn: Boolean = false
+    private var lastTargetBearing: Float? = null
 
     private val cardinalPoints = listOf(0, 90, 180, 270)
 
     /**
-     * Checks if the heading is crossing a cardinal point and triggers haptic feedback if enabled.
+     * Checks cardinal points and optional saved target bearing and triggers haptic feedback if enabled.
      */
-    fun onHeadingChanged(heading: Float, enabled: Boolean) {
+    fun onHeadingChanged(
+        heading: Float,
+        enabled: Boolean,
+        targetBearing: Float? = null
+    ) {
+        if (targetBearing != lastTargetBearing) {
+            lastTargetBearing = targetBearing
+            isTargetBearingLockedOn = false
+        }
+
         if (!enabled || vibrator == null || !vibrator.hasVibrator()) {
             return
         }
 
         val normHeading = (heading % 360f + 360f) % 360f
 
-        // Check if currently inside the entry window (±1.5°) of any cardinal point
+        // 1. Saved target bearing alert (distinct pulse)
+        if (targetBearing != null) {
+            val targetDiff = angularDistanceDegrees(normHeading, targetBearing)
+            if (targetDiff <= 2.0f) {
+                if (!isTargetBearingLockedOn) {
+                    isTargetBearingLockedOn = true
+                    performTargetHaptic()
+                }
+            } else if (isTargetBearingLockedOn && targetDiff > 5.0f) {
+                isTargetBearingLockedOn = false
+            }
+        }
+
+        // 2. Cardinal direction ticks (N, E, S, W)
         var matchedPoint: Int? = null
         for (point in cardinalPoints) {
             val diff = abs((normHeading - point + 540f) % 360f - 180f)
@@ -46,13 +71,14 @@ class HapticFeedbackHelper(private val context: Context) {
         }
 
         if (matchedPoint != null) {
-            // If entering a new cardinal zone that wasn't already active
             if (activeCardinalZone != matchedPoint) {
                 activeCardinalZone = matchedPoint
-                performHapticTick()
+                // Avoid double-buzzing on the exact same tick if target bearing just fired
+                if (targetBearing == null || !isTargetBearingLockedOn) {
+                    performHapticTick()
+                }
             }
         } else {
-            // Check if we exited the deadband (outside ±4.0°) of the active zone to re-arm
             activeCardinalZone?.let { zone ->
                 val diff = abs((normHeading - zone + 540f) % 360f - 180f)
                 if (diff > 4.0f) {
@@ -69,6 +95,19 @@ class HapticFeedbackHelper(private val context: Context) {
             } else {
                 @Suppress("DEPRECATION")
                 vibrator?.vibrate(15)
+            }
+        }
+    }
+
+    private fun performTargetHaptic() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                vibrator?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK))
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 30, 55, 30), -1))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(longArrayOf(0, 30, 55, 30), -1)
             }
         }
     }

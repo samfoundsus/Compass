@@ -29,15 +29,13 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -54,9 +52,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -73,6 +74,7 @@ import com.example.ui.compass.CompassDialShape
 import com.example.ui.compass.CompassViewModel
 import com.example.ui.theme.AppThemeState
 import com.example.ui.theme.CompassThemeTokens
+import com.example.ui.theme.ExpressiveSegmentedShapes
 import com.example.ui.theme.ThemeMode
 
 /**
@@ -131,7 +133,7 @@ fun SettingsScreen(
         ThemeSelectionDialog(
             currentTheme = AppThemeState.themeMode,
             onThemeSelected = { mode ->
-                CompassPreferences.setThemeMode(mode)
+                CompassPreferences.setThemeMode(mode, context)
                 showThemeDialog = false
             },
             onDismiss = { showThemeDialog = false }
@@ -248,16 +250,21 @@ fun SettingsScreen(
             TopAppBar(
                 title = { },
                 navigationIcon = {
-                    IconButton(
+                    FilledTonalIconButton(
                         onClick = onNavigateBack,
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
                         modifier = Modifier
-                            .size(48.dp)
+                            .padding(start = 8.dp)
                             .testTag("back_button")
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = ImageVector.vectorResource(id = R.drawable.ic_arrow_back),
                             contentDescription = stringResource(id = R.string.action_back),
-                            tint = MaterialTheme.colorScheme.onSurface
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 },
@@ -282,11 +289,10 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .widthIn(max = 640.dp)
             ) {
-                // Prominent Settings Header
+                // Prominent Expressive Settings Header
                 Text(
                     text = stringResource(id = R.string.title_settings),
                     style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Normal,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .padding(horizontal = 24.dp, vertical = spacing.medium)
@@ -296,10 +302,15 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(spacing.small))
 
                 // ==========================================
-                // SECTION 1: APPEARANCE
+                // SECTION 1: APPEARANCE (M3 Expressive segmented group)
                 // ==========================================
                 SettingsSectionHeader(title = stringResource(id = R.string.settings_category_appearance))
-                SettingsGroupContainer {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
                     val themeDesc = when (AppThemeState.themeMode) {
                         ThemeMode.SYSTEM -> stringResource(id = R.string.theme_system)
                         ThemeMode.LIGHT -> stringResource(id = R.string.theme_light)
@@ -308,17 +319,17 @@ fun SettingsScreen(
                     SettingsRow(
                         title = stringResource(id = R.string.settings_theme_title),
                         description = themeDesc,
+                        shape = ExpressiveSegmentedShapes.top,
                         onClick = { showThemeDialog = true },
                         modifier = Modifier.testTag("setting_theme")
                     )
-
-                    SettingsDivider()
 
                     SettingsSwitchRow(
                         title = stringResource(id = R.string.settings_dynamic_color_title),
                         description = stringResource(id = R.string.settings_dynamic_color_desc),
                         checked = AppThemeState.dynamicColorEnabled,
-                        onCheckedChange = { CompassPreferences.setDynamicColor(it) },
+                        shape = ExpressiveSegmentedShapes.bottom,
+                        onCheckedChange = { CompassPreferences.setDynamicColor(it, context) },
                         modifier = Modifier.testTag("setting_dynamic_color")
                     )
                 }
@@ -326,11 +337,15 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(spacing.large))
 
                 // ==========================================
-                // SECTION 2: COMPASS
+                // SECTION 2: COMPASS (M3 Expressive segmented group)
                 // ==========================================
                 SettingsSectionHeader(title = stringResource(id = R.string.settings_category_compass))
-                SettingsGroupContainer {
-                    // North Reference
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
                     val northRefDesc = when (CompassPreferences.northReference) {
                         NorthReference.MAGNETIC -> stringResource(id = R.string.settings_north_ref_magnetic)
                         NorthReference.TRUE_NORTH -> stringResource(id = R.string.settings_north_ref_true)
@@ -338,16 +353,15 @@ fun SettingsScreen(
                     SettingsRow(
                         title = stringResource(id = R.string.settings_north_ref_title),
                         description = northRefDesc,
+                        shape = ExpressiveSegmentedShapes.top,
                         onClick = { showNorthRefDialog = true },
                         modifier = Modifier.testTag("setting_north_reference")
                     )
 
-                    SettingsDivider()
-
-                    // Magnetic Declination
                     SettingsRow(
                         title = stringResource(id = R.string.settings_declination_title),
                         description = CompassPreferences.declinationStatus,
+                        shape = ExpressiveSegmentedShapes.middle,
                         onClick = {
                             if (!LocationDeclinationManager.hasLocationPermission(context)) {
                                 showPermissionExplanationDialog = true
@@ -358,9 +372,6 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("setting_magnetic_declination")
                     )
 
-                    SettingsDivider()
-
-                    // Sensor Smoothing
                     val smoothingDesc = when (CompassPreferences.smoothingMode) {
                         SmoothingMode.ADAPTIVE -> stringResource(id = R.string.settings_smoothing_adaptive_desc)
                         SmoothingMode.HIGH_STABILITY -> stringResource(id = R.string.settings_smoothing_high_desc)
@@ -369,27 +380,24 @@ fun SettingsScreen(
                     SettingsRow(
                         title = stringResource(id = R.string.settings_smoothing_title),
                         description = smoothingDesc,
+                        shape = ExpressiveSegmentedShapes.middle,
                         onClick = { showSmoothingDialog = true },
                         modifier = Modifier.testTag("setting_sensor_smoothing")
                     )
 
-                    SettingsDivider()
-
-                    // Haptic Feedback
                     SettingsSwitchRow(
                         title = stringResource(id = R.string.settings_haptics_title),
                         description = stringResource(id = R.string.settings_haptics_desc),
                         checked = CompassPreferences.hapticsEnabled,
+                        shape = ExpressiveSegmentedShapes.middle,
                         onCheckedChange = { CompassPreferences.setHaptics(it) },
                         modifier = Modifier.testTag("setting_haptic_feedback")
                     )
 
-                    SettingsDivider()
-
-                    // Dial Shape
                     SettingsRow(
                         title = stringResource(id = R.string.settings_dial_shape_title),
                         description = stringResource(id = CompassDialSettings.currentShape.nameRes),
+                        shape = ExpressiveSegmentedShapes.bottom,
                         onClick = { showDialShapeDialog = true },
                         modifier = Modifier.testTag("setting_dial_shape")
                     )
@@ -401,7 +409,13 @@ fun SettingsScreen(
                 // SECTION 3: CALIBRATION
                 // ==========================================
                 SettingsSectionHeader(title = stringResource(id = R.string.settings_category_calibration))
-                SettingsGroupContainer {
+                Surface(
+                    shape = ExpressiveSegmentedShapes.single,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -411,7 +425,6 @@ fun SettingsScreen(
                         Text(
                             text = stringResource(id = R.string.settings_calibration_title),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(4.dp))
@@ -426,6 +439,7 @@ fun SettingsScreen(
 
                         FilledTonalButton(
                             onClick = { showCalibrationDialog = true },
+                            shape = CircleShape,
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
@@ -835,119 +849,95 @@ private fun SettingsSectionHeader(
 }
 
 /**
- * Modern M3 rounded container grouping settings rows for a section.
- */
-@Composable
-private fun SettingsGroupContainer(
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            content()
-        }
-    }
-}
-
-/**
- * Subtle divider between items within a rounded container.
- */
-@Composable
-private fun SettingsDivider(
-    modifier: Modifier = Modifier
-) {
-    HorizontalDivider(
-        modifier = modifier.padding(horizontal = 20.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-        thickness = 1.dp
-    )
-}
-
-/**
- * Clean typography-focused 2-level settings row with natural text wrapping.
+ * Expressive segmented card row for a 2-level setting item.
  */
 @Composable
 private fun SettingsRow(
     title: String,
     description: String,
+    shape: Shape,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(enabled = onClick != null) { onClick?.invoke() }
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+    Surface(
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.weight(1f)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
-            )
+            Column(
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
+                )
+            }
         }
     }
 }
 
 /**
- * Clean typography-focused settings row containing a toggle switch.
+ * Expressive segmented card row containing a toggle switch.
  */
 @Composable
 private fun SettingsSwitchRow(
     title: String,
     description: String,
     checked: Boolean,
+    shape: Shape,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+    Surface(
+        onClick = { onCheckedChange(!checked) },
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.weight(1f)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
+            Column(
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
+                )
+            }
+            Spacer(modifier = Modifier.width(16.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.testTag("switch_${title.lowercase().replace(" ", "_")}")
             )
         }
-        Spacer(modifier = Modifier.width(16.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag("switch_${title.lowercase().replace(" ", "_")}")
-        )
     }
 }
