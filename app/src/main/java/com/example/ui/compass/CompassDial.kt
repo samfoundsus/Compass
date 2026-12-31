@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.example.sensor.angularDistanceDegrees
 import com.example.sensor.directionForRoundedHeading
 import com.example.sensor.roundedHeadingDegrees
-import com.example.ui.theme.PlusJakartaSans
+import com.example.ui.theme.AppFontFamily
 import com.example.widget.CompassDialGeometry
 import com.example.widget.MarkerCategory
 import kotlin.math.cos
@@ -45,17 +45,17 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val OuterCardinalDirectionTextStyle = TextStyle(
-    fontFamily = PlusJakartaSans,
-    fontWeight = FontWeight.ExtraBold,
-    fontSize = 23.sp,
+    fontFamily = AppFontFamily,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 22.sp,
     lineHeight = 26.sp,
-    letterSpacing = (-0.2).sp
+    letterSpacing = 0.sp
 )
 
 private val OuterDiagonalDirectionTextStyle = TextStyle(
-    fontFamily = PlusJakartaSans,
-    fontWeight = FontWeight.SemiBold,
-    fontSize = 18.sp,
+    fontFamily = AppFontFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 17.sp,
     lineHeight = 21.sp,
     letterSpacing = 0.sp
 )
@@ -268,21 +268,21 @@ fun CompassDial(
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = "$displayDegrees",
-                        fontFamily = PlusJakartaSans,
-                        fontSize = 52.sp,
-                        lineHeight = 56.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-1.5).sp,
+                        fontFamily = AppFontFamily,
+                        fontSize = 50.sp,
+                        lineHeight = 54.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.5).sp,
                         color = onSurfaceColor,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.testTag("heading_degrees_text")
                     )
                     Text(
                         text = "°",
-                        fontFamily = PlusJakartaSans,
-                        fontSize = 28.sp,
-                        lineHeight = 28.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontFamily = AppFontFamily,
+                        fontSize = 26.sp,
+                        lineHeight = 26.sp,
+                        fontWeight = FontWeight.Medium,
                         color = topMarkerColor,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -294,11 +294,11 @@ fun CompassDial(
 
                 Text(
                     text = displayDirection,
-                    fontFamily = PlusJakartaSans,
-                    fontSize = 24.sp,
-                    lineHeight = 28.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.sp,
+                    fontFamily = AppFontFamily,
+                    fontSize = 22.sp,
+                    lineHeight = 26.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.sp,
                     color = if (isOnTarget) targetColor else MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.testTag("heading_direction_text")

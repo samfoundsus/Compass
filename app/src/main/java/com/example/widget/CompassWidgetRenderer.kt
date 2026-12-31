@@ -15,17 +15,20 @@ import com.example.sensor.directionForRoundedHeading
 import com.example.sensor.roundedHeadingDegrees
 import com.example.ui.compass.CompassDialShape
 import com.example.ui.theme.AppThemeState
-import com.example.ui.theme.MdDarkPrimary
-import com.example.ui.theme.MdLightPrimary
+import com.example.ui.theme.ContrastLevel
 import com.example.ui.theme.ThemeMode
-import com.example.ui.theme.blendColor
+import com.example.ui.theme.applyContrastAdjustment
+import com.example.ui.theme.buildDynamicDarkColorScheme
+import com.example.ui.theme.buildDynamicLightColorScheme
+import com.example.ui.theme.buildFallbackDarkColorScheme
+import com.example.ui.theme.buildFallbackLightColorScheme
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * High-quality bitmap renderer for the Native Compass AppWidget.
  * Shares exact geometry, uniform 8-label radius, rounded degree/direction consistency,
- * fixed top heading marker, and Material You dynamic color / AMOLED dark theme treatment
+ * fixed top heading marker, restored center arrow, and Material You / ContrastLevel theming
  * with the main Compass app.
  */
 object CompassWidgetRenderer {
@@ -51,50 +54,41 @@ object CompassWidgetRenderer {
             ThemeMode.DARK -> true
         }
 
-        // 1. Resolve Dynamic / Themed Colors
-        val dynamicPrimary = if (AppThemeState.dynamicColorEnabled && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        val contrast = AppThemeState.contrastLevel
+        // 1. Resolve Dynamic / Fallback ColorScheme with user ContrastLevel
+        val scheme = if (AppThemeState.dynamicColorEnabled && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             runCatching {
                 if (isDark) {
-                    Color(context.getColor(android.R.color.system_accent1_200))
+                    buildDynamicDarkColorScheme(context, contrast)
                 } else {
-                    Color(context.getColor(android.R.color.system_accent1_600))
+                    buildDynamicLightColorScheme(context, contrast)
                 }
             }.getOrElse {
                 runCatching {
-                    if (isDark) dynamicDarkColorScheme(context).primary else dynamicLightColorScheme(context).primary
-                }.getOrDefault(if (isDark) MdDarkPrimary else MdLightPrimary)
+                    val base = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                    applyContrastAdjustment(base, isDark = isDark, contrast = contrast)
+                }.getOrElse {
+                    if (isDark) buildFallbackDarkColorScheme(contrast) else buildFallbackLightColorScheme(contrast)
+                }
             }
         } else {
-            if (isDark) MdDarkPrimary else MdLightPrimary
+            if (isDark) buildFallbackDarkColorScheme(contrast) else buildFallbackLightColorScheme(contrast)
         }
 
-        val dialBgColorArgb = if (isDark) {
-            blendColor(Color(0xFF07080E), dynamicPrimary, 0.18f).toArgb()
+        val dialBgColorArgb = scheme.surfaceContainerLow.toArgb()
+        val outlineColorArgb = (if (contrast == ContrastLevel.HIGH) {
+            scheme.outline
         } else {
-            blendColor(Color(0xFFF0F3FA), dynamicPrimary, 0.05f).toArgb()
-        }
+            scheme.outlineVariant
+        }).copy(alpha = if (contrast == ContrastLevel.DEFAULT) 0.55f else 0.90f).toArgb()
+        val onSurfaceArgb = scheme.onSurface.toArgb()
+        val onSurfaceVariantArgb = scheme.onSurfaceVariant.toArgb()
+        val primaryArgb = scheme.primary.toArgb()
 
-        val outlineColorArgb = if (isDark) {
-            blendColor(Color(0xFF1E222D), dynamicPrimary, 0.15f).copy(alpha = 0.45f).toArgb()
-        } else {
-            blendColor(Color(0xFFD6D9E0), dynamicPrimary, 0.05f).copy(alpha = 0.45f).toArgb()
-        }
+        val mediumTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        val regularTypeface = Typeface.create("sans-serif", Typeface.NORMAL)
 
-        val onSurfaceArgb = if (isDark) {
-            Color(0xFFE2E2E9).toArgb()
-        } else {
-            Color(0xFF191C20).toArgb()
-        }
-
-        val onSurfaceVariantArgb = if (isDark) {
-            Color(0xFFC4C6D0).toArgb()
-        } else {
-            Color(0xFF44474E).toArgb()
-        }
-
-        val primaryArgb = dynamicPrimary.toArgb()
-
-        // 2. Setup Paints
+        // 2. Setup Paints (calm Compact Expressive weights)
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = dialBgColorArgb
@@ -103,49 +97,49 @@ object CompassWidgetRenderer {
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = outlineColorArgb
-            strokeWidth = 3f
+            strokeWidth = if (contrast == ContrastLevel.HIGH) 5f else 3f
         }
 
         val cardinalTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = onSurfaceVariantArgb
-            textSize = BITMAP_SIZE * 0.072f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = BITMAP_SIZE * 0.070f
+            typeface = mediumTypeface
             textAlign = Paint.Align.CENTER
         }
 
         val northTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = primaryArgb
-            textSize = BITMAP_SIZE * 0.072f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = BITMAP_SIZE * 0.070f
+            typeface = mediumTypeface
             textAlign = Paint.Align.CENTER
         }
 
         val diagonalTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = onSurfaceVariantArgb
-            textSize = BITMAP_SIZE * 0.058f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = BITMAP_SIZE * 0.056f
+            typeface = regularTypeface
             textAlign = Paint.Align.CENTER
         }
 
         val degreeValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = onSurfaceArgb
-            textSize = BITMAP_SIZE * 0.145f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = BITMAP_SIZE * 0.140f
+            typeface = mediumTypeface
             textAlign = Paint.Align.CENTER
-            letterSpacing = -0.03f
+            letterSpacing = -0.02f
         }
 
         val degreeSymbolPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = primaryArgb
-            textSize = BITMAP_SIZE * 0.082f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = BITMAP_SIZE * 0.080f
+            typeface = mediumTypeface
             textAlign = Paint.Align.LEFT
         }
 
         val directionTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = onSurfaceVariantArgb
-            textSize = BITMAP_SIZE * 0.076f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = BITMAP_SIZE * 0.074f
+            typeface = mediumTypeface
             textAlign = Paint.Align.CENTER
         }
 

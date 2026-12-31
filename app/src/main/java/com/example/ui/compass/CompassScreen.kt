@@ -5,6 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
@@ -36,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -47,6 +49,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.data.CompassPreferences
+import com.example.ui.components.expressivePressScale
+import com.example.ui.components.rememberMorphingPressShape
 import com.example.ui.theme.CompassThemeTokens
 
 /**
@@ -137,7 +141,7 @@ fun CompassScreen(
                         Text(
                             text = stringResource(id = R.string.compass_sensor_unavailable),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center
                         )
@@ -182,7 +186,7 @@ fun CompassScreen(
                     onNavigateToSettings = onNavigateToSettings,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = spacing.large, end = 12.dp, top = spacing.small, bottom = spacing.small)
+                        .padding(start = spacing.medium, end = 12.dp, top = spacing.small, bottom = spacing.small)
                 )
 
                 AnimatedVisibility(
@@ -285,6 +289,15 @@ private fun CompassTopBar(
     onNavigateToSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
+    val targetInteraction = remember { MutableInteractionSource() }
+    val lockInteraction = remember { MutableInteractionSource() }
+    val settingsInteraction = remember { MutableInteractionSource() }
+
+    val targetShape = rememberMorphingPressShape(targetInteraction, defaultRadius = 24.dp, pressedRadius = 10.dp)
+    val lockShape = rememberMorphingPressShape(lockInteraction, defaultRadius = 24.dp, pressedRadius = 10.dp)
+    val settingsShape = rememberMorphingPressShape(settingsInteraction, defaultRadius = 24.dp, pressedRadius = 10.dp)
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -302,32 +315,42 @@ private fun CompassTopBar(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             FilledTonalIconButton(
-                onClick = onOpenTargetBearing,
-                shape = CircleShape,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenTargetBearing()
+                },
+                shape = targetShape,
+                interactionSource = targetInteraction,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = if (hasTargetBearing) {
-                        MaterialTheme.colorScheme.tertiaryContainer
+                        MaterialTheme.colorScheme.primaryContainer
                     } else {
                         MaterialTheme.colorScheme.surfaceContainer
                     },
                     contentColor = if (hasTargetBearing) {
-                        MaterialTheme.colorScheme.onTertiaryContainer
+                        MaterialTheme.colorScheme.onPrimaryContainer
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     }
                 ),
-                modifier = Modifier.testTag("target_bearing_button")
+                modifier = Modifier
+                    .expressivePressScale(targetInteraction, pressedScale = 0.88f)
+                    .testTag("target_bearing_button")
             ) {
                 Icon(
                     imageVector = ImageVector.vectorResource(id = R.drawable.ic_target),
                     contentDescription = stringResource(id = R.string.action_target_heading),
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
             FilledTonalIconButton(
-                onClick = onToggleLock,
-                shape = CircleShape,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleLock()
+                },
+                shape = lockShape,
+                interactionSource = lockInteraction,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = if (isLocked) {
                         MaterialTheme.colorScheme.primaryContainer
@@ -340,7 +363,9 @@ private fun CompassTopBar(
                         MaterialTheme.colorScheme.onSurfaceVariant
                     }
                 ),
-                modifier = Modifier.testTag("lock_button")
+                modifier = Modifier
+                    .expressivePressScale(lockInteraction, pressedScale = 0.88f)
+                    .testTag("lock_button")
             ) {
                 Icon(
                     imageVector = ImageVector.vectorResource(
@@ -349,23 +374,29 @@ private fun CompassTopBar(
                     contentDescription = stringResource(
                         id = if (isLocked) R.string.action_unlock_heading else R.string.action_lock_heading
                     ),
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
             FilledTonalIconButton(
-                onClick = onNavigateToSettings,
-                shape = CircleShape,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onNavigateToSettings()
+                },
+                shape = settingsShape,
+                interactionSource = settingsInteraction,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 ),
-                modifier = Modifier.testTag("settings_button")
+                modifier = Modifier
+                    .expressivePressScale(settingsInteraction, pressedScale = 0.88f)
+                    .testTag("settings_button")
             ) {
                 Icon(
                     imageVector = ImageVector.vectorResource(id = R.drawable.ic_settings),
                     contentDescription = stringResource(id = R.string.action_settings),
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

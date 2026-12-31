@@ -8,27 +8,56 @@ plugins {
   // alias(libs.plugins.google.services)
 }
 
+val appVersionName = (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "0.1.0"
+val appVersionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 1
+val githubRepo = ((project.findProperty("githubRepo") as? String) ?: "")
+  .trim()
+  .replace("\\", "\\\\")
+  .replace("\"", "\\\"")
+
+fun signingValue(name: String): String? =
+  System.getenv(name)?.takeIf { it.isNotBlank() }
+    ?: (project.findProperty(name) as? String)?.takeIf { it.isNotBlank() }
+
 android {
   namespace = "com.example"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  compileSdk = 37
 
   defaultConfig {
     applicationId = "com.aistudio.compass.kxmpzq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = appVersionCode
+    versionName = appVersionName
+
+    buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
+
+    ndk {
+      abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+    }
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   signingConfigs {
-    create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+    val ksPath = signingValue("KEYSTORE_PATH")
+    val ksPassword = signingValue("KEYSTORE_PASSWORD")
+    val ksAlias = signingValue("KEY_ALIAS")
+    val ksKeyPassword = signingValue("KEY_PASSWORD")
+    val hasReleaseSigning =
+      ksPath != null &&
+        ksPassword != null &&
+        ksAlias != null &&
+        ksKeyPassword != null &&
+        file(ksPath).exists()
+
+    if (hasReleaseSigning) {
+      create("release") {
+        storeFile = file(ksPath!!)
+        storePassword = ksPassword
+        keyAlias = ksAlias
+        keyPassword = ksKeyPassword
+      }
     }
     val localDebugKeystore = file("${rootDir}/debug.keystore")
     if (localDebugKeystore.exists()) {
@@ -47,7 +76,10 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("release")
+      signingConfig =
+        signingConfigs.findByName("release")
+          ?: signingConfigs.findByName("debugConfig")
+          ?: signingConfigs.getByName("debug")
     }
     debug {
       val localDebugKeystore = file("${rootDir}/debug.keystore")
@@ -94,6 +126,7 @@ dependencies {
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)
+  implementation(libs.androidx.compose.ui.text.google.fonts)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
   // implementation(libs.androidx.datastore.preferences)

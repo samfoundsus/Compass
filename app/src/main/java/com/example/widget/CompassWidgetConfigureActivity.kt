@@ -62,6 +62,11 @@ import com.example.R
 import com.example.data.CompassPreferences
 import com.example.ui.compass.CompassDial
 import com.example.ui.compass.CompassDialShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.example.ui.components.rememberMorphingPressShape
 import com.example.ui.theme.AppThemeState
 import com.example.ui.theme.CompassTheme
 import com.example.ui.theme.ThemeMode
@@ -104,7 +109,8 @@ class CompassWidgetConfigureActivity : ComponentActivity() {
 
             CompassTheme(
                 darkTheme = isDark,
-                dynamicColor = AppThemeState.dynamicColorEnabled
+                dynamicColor = AppThemeState.dynamicColorEnabled,
+                contrastLevel = AppThemeState.contrastLevel
             ) {
                 var selectedShape by remember {
                     mutableStateOf<CompassDialShape>(CompassDialShape.Sunny)
@@ -117,7 +123,7 @@ class CompassWidgetConfigureActivity : ComponentActivity() {
                                 Text(
                                     text = stringResource(id = R.string.widget_configure_title),
                                     style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Medium
                                 )
                             },
                             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -128,12 +134,14 @@ class CompassWidgetConfigureActivity : ComponentActivity() {
                     bottomBar = {
                         Surface(
                             color = MaterialTheme.colorScheme.background,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 24.dp, vertical = 20.dp)
+                                    .padding(horizontal = 16.dp, vertical = 16.dp)
                             ) {
                                 Button(
                                     onClick = {
@@ -141,14 +149,14 @@ class CompassWidgetConfigureActivity : ComponentActivity() {
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(56.dp)
+                                        .height(48.dp)
                                         .testTag("add_widget_button"),
-                                    shape = RoundedCornerShape(28.dp)
+                                    shape = CircleShape
                                 ) {
                                     Text(
                                         text = stringResource(id = R.string.widget_configure_add_button),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Medium
                                     )
                                 }
                             }
@@ -160,7 +168,7 @@ class CompassWidgetConfigureActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
-                            .padding(horizontal = 20.dp)
+                            .padding(horizontal = 16.dp)
                     ) {
                         Text(
                             text = stringResource(id = R.string.widget_configure_subtitle),
@@ -235,6 +243,14 @@ private fun ShapeSelectionCard(
         label = "shape_card_scale"
     )
 
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val cardShape = rememberMorphingPressShape(
+        interactionSource = interactionSource,
+        defaultRadius = if (isSelected) 28.dp else 24.dp,
+        pressedRadius = 12.dp
+    )
+
     val containerColor = if (isSelected) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
     } else {
@@ -248,16 +264,19 @@ private fun ShapeSelectionCard(
     }
 
     Card(
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onSelect()
+        },
+        interactionSource = interactionSource,
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
                 scaleX = cardScale
                 scaleY = cardScale
             }
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(onClick = onSelect)
             .testTag("shape_option_${shapeName.lowercase()}"),
-        shape = RoundedCornerShape(24.dp),
+        shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor)
     ) {
@@ -333,7 +352,7 @@ private fun ShapeSelectionCard(
                 Text(
                     text = shapeName,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
                 )

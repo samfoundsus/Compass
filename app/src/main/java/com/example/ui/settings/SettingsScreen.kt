@@ -1,86 +1,111 @@
 package com.example.ui.settings
 
 import android.Manifest
-import android.content.Context
 import android.content.Intent
-import android.hardware.SensorManager
 import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.CompassPreferences
 import com.example.sensor.LocationDeclinationManager
 import com.example.sensor.NorthReference
 import com.example.sensor.SmoothingMode
 import com.example.ui.compass.CompassDialSettings
-import com.example.ui.compass.CompassDialShape
 import com.example.ui.compass.CompassViewModel
+import com.example.ui.components.ConnectedSegmentGroup
+import com.example.ui.components.ExpressiveLoadingIndicator
+import com.example.ui.components.ExpressiveSwitch
+import com.example.ui.components.SegmentOption
+import com.example.ui.components.expressivePressScale
+import com.example.ui.components.rememberMorphingPressShape
+import com.example.ui.components.rememberMorphingSegmentedShape
 import com.example.ui.theme.AppThemeState
-import com.example.ui.theme.CompassThemeTokens
+import com.example.ui.theme.ContrastLevel
 import com.example.ui.theme.ExpressiveSegmentedShapes
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.blendColor
+import com.example.update.ReleaseInfo
+import com.example.update.UpdateCheckResult
+import com.example.update.UpdateChecker
+import kotlinx.coroutines.launch
+
+private sealed interface UpdateUiState {
+    data object Idle : UpdateUiState
+    data object Checking : UpdateUiState
+    data object UpToDate : UpdateUiState
+    data class Available(val release: ReleaseInfo) : UpdateUiState
+    data object Error : UpdateUiState
+}
 
 /**
- * Pixel/Google-style clean, typography-focused settings screen with grouped rounded containers.
+ * Dayfall-styled "Compact Expressive" Settings screen:
+ * - Collapsing LargeTopAppBar with smooth title interpolation (32sp -> 20sp)
+ * - Standalone rounded Contrast card with borderless tonal spring segments
+ * - Tight 2.5dp grouped cards with 26dp outer / 6dp inner corners
+ * - Active switches smoothly morph to tinted rounded pill cards with check/X thumb icons
+ * - Expressive spring press-scale and corner morphing on every row and button
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
     onNavigateBack: () -> Unit,
@@ -88,16 +113,23 @@ fun SettingsScreen(
     viewModel: CompassViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    val spacing = CompassThemeTokens.spacing
+    val scope = rememberCoroutineScope()
     val compassState by viewModel.uiState.collectAsStateWithLifecycle()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    // Interactive dialog states
     var showThemeDialog by remember { mutableStateOf(false) }
     var showDialShapeDialog by remember { mutableStateOf(false) }
     var showNorthRefDialog by remember { mutableStateOf(false) }
     var showSmoothingDialog by remember { mutableStateOf(false) }
     var showCalibrationDialog by remember { mutableStateOf(false) }
     var showPermissionExplanationDialog by remember { mutableStateOf(false) }
+
+    var licensesExpanded by remember { mutableStateOf(false) }
+    var updateState by remember { mutableStateOf<UpdateUiState>(UpdateUiState.Idle) }
+
+    val outer = ExpressiveSegmentedShapes.OuterRadius
+    val inner = ExpressiveSegmentedShapes.InnerRadius
+    val gap = ExpressiveSegmentedShapes.GroupedGap
 
     BackHandler(enabled = true) {
         when {
@@ -111,24 +143,20 @@ fun SettingsScreen(
         }
     }
 
-    // Permission launcher for Location (needed for True North & Magnetic Declination)
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-                permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+            permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
             CompassPreferences.setNorthReferenceMode(NorthReference.TRUE_NORTH, context)
             CompassPreferences.updateDeclinationFromLocation(context)
         } else {
-            // Permission denied (normal, repeated, or permanent)
-            // Immediately switch back to Magnetic North, persist, and update UI
             CompassPreferences.setNorthReferenceMode(NorthReference.MAGNETIC, context)
             CompassPreferences.updateDeclinationFromLocation(context)
         }
     }
 
-    // 1. Theme Selection Dialog
     if (showThemeDialog) {
         ThemeSelectionDialog(
             currentTheme = AppThemeState.themeMode,
@@ -140,7 +168,6 @@ fun SettingsScreen(
         )
     }
 
-    // 2. Dial Shape Selection Dialog
     if (showDialShapeDialog) {
         DialShapeSelectionDialog(
             currentShape = CompassDialSettings.currentShape,
@@ -152,7 +179,6 @@ fun SettingsScreen(
         )
     }
 
-    // 3. North Reference Selection Dialog
     if (showNorthRefDialog) {
         NorthReferenceDialog(
             currentRef = CompassPreferences.northReference,
@@ -177,7 +203,6 @@ fun SettingsScreen(
         )
     }
 
-    // 4. Sensor Smoothing Selection Dialog
     if (showSmoothingDialog) {
         SmoothingSelectionDialog(
             currentMode = CompassPreferences.smoothingMode,
@@ -189,7 +214,6 @@ fun SettingsScreen(
         )
     }
 
-    // 5. Compass Calibration Dialog
     if (showCalibrationDialog) {
         CalibrationDialog(
             accuracy = compassState.accuracy,
@@ -198,7 +222,6 @@ fun SettingsScreen(
         )
     }
 
-    // 6. Location Permission Explanation Dialog
     if (showPermissionExplanationDialog) {
         AlertDialog(
             onDismissRequest = { showPermissionExplanationDialog = false },
@@ -216,7 +239,7 @@ fun SettingsScreen(
                 )
             },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
                         showPermissionExplanationDialog = false
                         locationPermissionLauncher.launch(
@@ -226,9 +249,14 @@ fun SettingsScreen(
                             )
                         )
                     },
-                    modifier = Modifier.testTag("location_permission_confirm")
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("location_permission_confirm")
                 ) {
-                    Text(text = stringResource(id = R.string.permission_grant))
+                    Text(
+                        text = stringResource(id = R.string.permission_grant),
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             },
             dismissButton = {
@@ -236,7 +264,10 @@ fun SettingsScreen(
                     onClick = { showPermissionExplanationDialog = false },
                     modifier = Modifier.testTag("location_permission_dismiss")
                 ) {
-                    Text(text = stringResource(id = R.string.permission_cancel))
+                    Text(
+                        text = stringResource(id = R.string.permission_cancel),
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             },
             shape = RoundedCornerShape(28.dp),
@@ -245,20 +276,31 @@ fun SettingsScreen(
     }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = { },
+            val collapsedFraction = scrollBehavior.state.collapsedFraction.coerceIn(0f, 1f)
+            val titleSize = androidx.compose.ui.unit.lerp(
+                MaterialTheme.typography.headlineLarge.fontSize,
+                MaterialTheme.typography.titleLarge.fontSize,
+                collapsedFraction
+            )
+            LargeTopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(id = R.string.title_settings),
+                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = titleSize),
+                        modifier = Modifier.testTag("settings_screen_title")
+                    )
+                },
                 navigationIcon = {
-                    FilledTonalIconButton(
+                    val backInteraction = remember { MutableInteractionSource() }
+                    IconButton(
                         onClick = onNavigateBack,
-                        shape = CircleShape,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ),
+                        interactionSource = backInteraction,
                         modifier = Modifier
-                            .padding(start = 8.dp)
+                            .expressivePressScale(backInteraction, pressedScale = 0.88f)
                             .testTag("back_button")
                     ) {
                         Icon(
@@ -270,8 +312,13 @@ fun SettingsScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
                     navigationIconContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                ),
+                collapsedHeight = 64.dp,
+                expandedHeight = 120.dp,
+                scrollBehavior = scrollBehavior
             )
         },
         containerColor = MaterialTheme.colorScheme.surface
@@ -281,35 +328,35 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 48.dp),
+                .navigationBarsPadding()
+                .padding(bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 640.dp)
+                    .padding(horizontal = 16.dp)
             ) {
-                // Prominent Expressive Settings Header
-                Text(
-                    text = stringResource(id = R.string.title_settings),
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .padding(horizontal = 24.dp, vertical = spacing.medium)
-                        .testTag("settings_screen_title")
-                )
-
-                Spacer(modifier = Modifier.height(spacing.small))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 // ==========================================
-                // SECTION 1: APPEARANCE (M3 Expressive segmented group)
+                // SECTION 1: APPEARANCE
+                // Standalone Contrast card matching Dayfall screenshot
                 // ==========================================
                 SettingsSectionHeader(title = stringResource(id = R.string.settings_category_appearance))
+                ContrastSettingsCard(
+                    selectedContrast = AppThemeState.contrastLevel,
+                    onSelectContrast = { level ->
+                        CompassPreferences.setContrastLevel(level, context)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     val themeDesc = when (AppThemeState.themeMode) {
                         ThemeMode.SYSTEM -> stringResource(id = R.string.theme_system)
@@ -319,7 +366,8 @@ fun SettingsScreen(
                     SettingsRow(
                         title = stringResource(id = R.string.settings_theme_title),
                         description = themeDesc,
-                        shape = ExpressiveSegmentedShapes.top,
+                        topRadius = outer,
+                        bottomRadius = inner,
                         onClick = { showThemeDialog = true },
                         modifier = Modifier.testTag("setting_theme")
                     )
@@ -328,23 +376,22 @@ fun SettingsScreen(
                         title = stringResource(id = R.string.settings_dynamic_color_title),
                         description = stringResource(id = R.string.settings_dynamic_color_desc),
                         checked = AppThemeState.dynamicColorEnabled,
-                        shape = ExpressiveSegmentedShapes.bottom,
+                        topRadius = inner,
+                        bottomRadius = outer,
                         onCheckedChange = { CompassPreferences.setDynamicColor(it, context) },
                         modifier = Modifier.testTag("setting_dynamic_color")
                     )
                 }
 
-                Spacer(modifier = Modifier.height(spacing.large))
+                Spacer(modifier = Modifier.height(24.dp))
 
                 // ==========================================
-                // SECTION 2: COMPASS (M3 Expressive segmented group)
+                // SECTION 2: COMPASS
                 // ==========================================
                 SettingsSectionHeader(title = stringResource(id = R.string.settings_category_compass))
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     val northRefDesc = when (CompassPreferences.northReference) {
                         NorthReference.MAGNETIC -> stringResource(id = R.string.settings_north_ref_magnetic)
@@ -353,7 +400,8 @@ fun SettingsScreen(
                     SettingsRow(
                         title = stringResource(id = R.string.settings_north_ref_title),
                         description = northRefDesc,
-                        shape = ExpressiveSegmentedShapes.top,
+                        topRadius = outer,
+                        bottomRadius = inner,
                         onClick = { showNorthRefDialog = true },
                         modifier = Modifier.testTag("setting_north_reference")
                     )
@@ -361,7 +409,8 @@ fun SettingsScreen(
                     SettingsRow(
                         title = stringResource(id = R.string.settings_declination_title),
                         description = CompassPreferences.declinationStatus,
-                        shape = ExpressiveSegmentedShapes.middle,
+                        topRadius = inner,
+                        bottomRadius = inner,
                         onClick = {
                             if (!LocationDeclinationManager.hasLocationPermission(context)) {
                                 showPermissionExplanationDialog = true
@@ -380,7 +429,8 @@ fun SettingsScreen(
                     SettingsRow(
                         title = stringResource(id = R.string.settings_smoothing_title),
                         description = smoothingDesc,
-                        shape = ExpressiveSegmentedShapes.middle,
+                        topRadius = inner,
+                        bottomRadius = inner,
                         onClick = { showSmoothingDialog = true },
                         modifier = Modifier.testTag("setting_sensor_smoothing")
                     )
@@ -389,7 +439,8 @@ fun SettingsScreen(
                         title = stringResource(id = R.string.settings_haptics_title),
                         description = stringResource(id = R.string.settings_haptics_desc),
                         checked = CompassPreferences.hapticsEnabled,
-                        shape = ExpressiveSegmentedShapes.middle,
+                        topRadius = inner,
+                        bottomRadius = inner,
                         onCheckedChange = { CompassPreferences.setHaptics(it) },
                         modifier = Modifier.testTag("setting_haptic_feedback")
                     )
@@ -397,13 +448,14 @@ fun SettingsScreen(
                     SettingsRow(
                         title = stringResource(id = R.string.settings_dial_shape_title),
                         description = stringResource(id = CompassDialSettings.currentShape.nameRes),
-                        shape = ExpressiveSegmentedShapes.bottom,
+                        topRadius = inner,
+                        bottomRadius = outer,
                         onClick = { showDialShapeDialog = true },
                         modifier = Modifier.testTag("setting_dial_shape")
                     )
                 }
 
-                Spacer(modifier = Modifier.height(spacing.large))
+                Spacer(modifier = Modifier.height(24.dp))
 
                 // ==========================================
                 // SECTION 3: CALIBRATION
@@ -412,14 +464,12 @@ fun SettingsScreen(
                 Surface(
                     shape = ExpressiveSegmentedShapes.single,
                     color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp)
+                            .padding(horizontal = 20.dp, vertical = 18.dp)
                             .testTag("setting_calibration_group")
                     ) {
                         Text(
@@ -427,27 +477,245 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = stringResource(id = R.string.settings_calibration_desc),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        FilledTonalButton(
+                        val buttonInteraction = remember { MutableInteractionSource() }
+                        val buttonShape = rememberMorphingPressShape(
+                            interactionSource = buttonInteraction,
+                            defaultRadius = 24.dp,
+                            pressedRadius = 12.dp
+                        )
+                        Button(
                             onClick = { showCalibrationDialog = true },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                            ),
-                            modifier = Modifier.testTag("calibrate_button")
+                            shape = buttonShape,
+                            interactionSource = buttonInteraction,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .expressivePressScale(buttonInteraction, pressedScale = 0.96f)
+                                .testTag("calibrate_button")
                         ) {
-                            Text(text = stringResource(id = R.string.action_calibrate))
+                            Text(
+                                text = stringResource(id = R.string.action_calibrate),
+                                style = MaterialTheme.typography.labelLarge
+                            )
                         }
+                    }
+                }
+
+                // ==========================================
+                // SECTION 4: UPDATES (hidden when BuildConfig.GITHUB_REPO is blank)
+                // ==========================================
+                if (UpdateChecker.isEnabled) {
+                    Spacer(modifier = Modifier.height(24.dp))
+                    SettingsSectionHeader(title = stringResource(id = R.string.settings_category_updates))
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(gap),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val updateSubtitle = when (val state = updateState) {
+                            UpdateUiState.Idle -> stringResource(id = R.string.settings_check_updates_idle)
+                            UpdateUiState.Checking -> stringResource(id = R.string.settings_check_updates_checking)
+                            UpdateUiState.UpToDate -> stringResource(id = R.string.settings_check_updates_up_to_date)
+                            is UpdateUiState.Available -> stringResource(
+                                id = R.string.settings_check_updates_available,
+                                state.release.versionName
+                            )
+                            UpdateUiState.Error -> stringResource(id = R.string.settings_check_updates_error)
+                        }
+
+                        val checkInteraction = remember { MutableInteractionSource() }
+                        val checkShape = rememberMorphingSegmentedShape(
+                            interactionSource = checkInteraction,
+                            topRadius = outer,
+                            bottomRadius = inner
+                        )
+
+                        Surface(
+                            onClick = {
+                                if (updateState !is UpdateUiState.Checking) {
+                                    updateState = UpdateUiState.Checking
+                                    scope.launch {
+                                        CompassPreferences.recordUpdateCheckTimestamp()
+                                        updateState = when (val res = UpdateChecker.checkForUpdates()) {
+                                            is UpdateCheckResult.UpdateAvailable -> UpdateUiState.Available(res.release)
+                                            UpdateCheckResult.UpToDate -> UpdateUiState.UpToDate
+                                            UpdateCheckResult.Disabled,
+                                            UpdateCheckResult.Error -> UpdateUiState.Error
+                                        }
+                                    }
+                                }
+                            },
+                            interactionSource = checkInteraction,
+                            shape = checkShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .expressivePressScale(checkInteraction, pressedScale = 0.975f)
+                                .testTag("setting_check_updates")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(id = R.string.settings_check_updates_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    val updateEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                                    AnimatedContent(
+                                        targetState = updateSubtitle,
+                                        transitionSpec = {
+                                            fadeIn(updateEffectsSpec)
+                                                .togetherWith(fadeOut(updateEffectsSpec))
+                                        },
+                                        label = "update_subtitle"
+                                    ) { text ->
+                                        Text(
+                                            text = text,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                when (val state = updateState) {
+                                    UpdateUiState.Checking -> {
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        ExpressiveLoadingIndicator(size = 24.dp)
+                                    }
+                                    is UpdateUiState.Available -> {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        TextButton(
+                                            onClick = {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(Intent.ACTION_VIEW, Uri.parse(state.release.apkDownloadUrl))
+                                                    )
+                                                }
+                                            },
+                                            shape = CircleShape,
+                                            modifier = Modifier.testTag("update_download_button")
+                                        ) {
+                                            Text(
+                                                text = stringResource(id = R.string.settings_check_updates_action),
+                                                style = MaterialTheme.typography.labelLarge
+                                            )
+                                        }
+                                    }
+                                    else -> Unit
+                                }
+                            }
+                        }
+
+                        SettingsSwitchRow(
+                            title = stringResource(id = R.string.settings_auto_updates_title),
+                            description = stringResource(id = R.string.settings_auto_updates_desc),
+                            checked = CompassPreferences.autoCheckUpdates,
+                            topRadius = inner,
+                            bottomRadius = outer,
+                            onCheckedChange = { CompassPreferences.setAutoCheckUpdatesEnabled(it) },
+                            modifier = Modifier.testTag("setting_auto_updates")
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                // ==========================================
+                // SECTION 5: ABOUT
+                // ==========================================
+                SettingsSectionHeader(title = stringResource(id = R.string.settings_category_about))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    SettingsRow(
+                        title = stringResource(id = R.string.settings_version_title),
+                        description = BuildConfig.VERSION_NAME,
+                        topRadius = outer,
+                        bottomRadius = inner,
+                        onClick = null,
+                        modifier = Modifier.testTag("setting_app_version")
+                    )
+
+                    val licenseInteraction = remember { MutableInteractionSource() }
+                    val licenseShape = rememberMorphingSegmentedShape(
+                        interactionSource = licenseInteraction,
+                        topRadius = inner,
+                        bottomRadius = if (UpdateChecker.isEnabled) inner else outer
+                    )
+                    Surface(
+                        onClick = { licensesExpanded = !licensesExpanded },
+                        interactionSource = licenseInteraction,
+                        shape = licenseShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .expressivePressScale(licenseInteraction, pressedScale = 0.975f)
+                            .testTag("setting_open_source_licenses")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 18.dp)
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.settings_licenses_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(id = R.string.settings_licenses_desc),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            AnimatedVisibility(
+                                visible = licensesExpanded,
+                                enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                                    expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                                    shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec())
+                            ) {
+                                Text(
+                                    text = stringResource(id = R.string.settings_licenses_body),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 12.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (UpdateChecker.isEnabled) {
+                        SettingsRow(
+                            title = stringResource(id = R.string.settings_source_code_title),
+                            description = UpdateChecker.sourceCodeDisplay,
+                            topRadius = inner,
+                            bottomRadius = outer,
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.sourceCodeUrl))
+                                    )
+                                }
+                            },
+                            modifier = Modifier.testTag("setting_source_code")
+                        )
                     }
                 }
             }
@@ -455,381 +723,63 @@ fun SettingsScreen(
     }
 }
 
-/**
- * North Reference Selection Dialog (Magnetic North vs True North).
- */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun NorthReferenceDialog(
-    currentRef: NorthReference,
-    onRefSelected: (NorthReference) -> Unit,
-    onDismiss: () -> Unit
+private fun ContrastSettingsCard(
+    selectedContrast: ContrastLevel,
+    onSelectContrast: (ContrastLevel) -> Unit
 ) {
+    val descriptionRes = when (selectedContrast) {
+        ContrastLevel.DEFAULT -> R.string.settings_contrast_desc_default
+        ContrastLevel.MEDIUM -> R.string.settings_contrast_desc_medium
+        ContrastLevel.HIGH -> R.string.settings_contrast_desc_high
+    }
+
     val options = listOf(
-        NorthReference.MAGNETIC to stringResource(id = R.string.settings_north_ref_magnetic),
-        NorthReference.TRUE_NORTH to stringResource(id = R.string.settings_north_ref_true)
+        SegmentOption(ContrastLevel.DEFAULT, stringResource(id = R.string.contrast_default), "contrast_default"),
+        SegmentOption(ContrastLevel.MEDIUM, stringResource(id = R.string.contrast_medium), "contrast_medium"),
+        SegmentOption(ContrastLevel.HIGH, stringResource(id = R.string.contrast_high), "contrast_high")
     )
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
+    Surface(
+        shape = ExpressiveSegmentedShapes.single,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("setting_contrast")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp)
+        ) {
             Text(
-                text = stringResource(id = R.string.settings_north_ref_title),
-                style = MaterialTheme.typography.titleLarge
+                text = stringResource(id = R.string.settings_contrast_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
             )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .selectableGroup()
-            ) {
-                options.forEach { (ref, label) ->
-                    val isSelected = ref == currentRef
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = isSelected,
-                                onClick = { onRefSelected(ref) },
-                                role = Role.RadioButton
-                            )
-                            .padding(vertical = 12.dp, horizontal = 8.dp)
-                            .testTag("north_ref_${ref.name.lowercase()}")
-                    ) {
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = null
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("north_ref_cancel")
-            ) {
-                Text(text = "Cancel")
-            }
-        },
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    )
-}
-
-/**
- * Sensor Smoothing Selection Dialog.
- */
-@Composable
-private fun SmoothingSelectionDialog(
-    currentMode: SmoothingMode,
-    onModeSelected: (SmoothingMode) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val options = listOf(
-        SmoothingMode.ADAPTIVE to stringResource(id = R.string.settings_smoothing_adaptive_desc),
-        SmoothingMode.HIGH_STABILITY to stringResource(id = R.string.settings_smoothing_high_desc),
-        SmoothingMode.RESPONSIVE to stringResource(id = R.string.settings_smoothing_low_desc)
-    )
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(id = R.string.settings_smoothing_title),
-                style = MaterialTheme.typography.titleLarge
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .selectableGroup()
-            ) {
-                options.forEach { (mode, label) ->
-                    val isSelected = mode == currentMode
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = isSelected,
-                                onClick = { onModeSelected(mode) },
-                                role = Role.RadioButton
-                            )
-                            .padding(vertical = 12.dp, horizontal = 8.dp)
-                            .testTag("smoothing_${mode.name.lowercase()}")
-                    ) {
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = null
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("smoothing_cancel")
-            ) {
-                Text(text = "Cancel")
-            }
-        },
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    )
-}
-
-/**
- * Full Material 3 Compass Calibration Dialog with figure-8 guide and live sensor readout.
- */
-@Composable
-private fun CalibrationDialog(
-    accuracy: Int,
-    fieldStrength: Float,
-    onDismiss: () -> Unit
-) {
-    val accuracyText = when (accuracy) {
-        SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> stringResource(id = R.string.calibration_accuracy_high)
-        SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM -> stringResource(id = R.string.calibration_accuracy_medium)
-        SensorManager.SENSOR_STATUS_ACCURACY_LOW -> stringResource(id = R.string.calibration_accuracy_low)
-        else -> stringResource(id = R.string.calibration_accuracy_unreliable)
-    }
-
-    val badgeColor = when (accuracy) {
-        SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> MaterialTheme.colorScheme.primaryContainer
-        SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM -> MaterialTheme.colorScheme.tertiaryContainer
-        else -> MaterialTheme.colorScheme.errorContainer
-    }
-
-    val badgeTextColor = when (accuracy) {
-        SensorManager.SENSOR_STATUS_ACCURACY_HIGH -> MaterialTheme.colorScheme.onPrimaryContainer
-        SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM -> MaterialTheme.colorScheme.onTertiaryContainer
-        else -> MaterialTheme.colorScheme.onErrorContainer
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(id = R.string.calibration_dialog_title),
-                style = MaterialTheme.typography.titleLarge
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // Accuracy Badge
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = badgeColor,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                ) {
-                    Text(
-                        text = accuracyText,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeTextColor,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Field strength readout
+            Spacer(modifier = Modifier.height(2.dp))
+            Crossfade(
+                targetState = descriptionRes,
+                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                label = "contrast_desc"
+            ) { res ->
                 Text(
-                    text = stringResource(id = R.string.calibration_field_strength, fieldStrength),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Instruction
-                Text(
-                    text = stringResource(id = R.string.calibration_instruction),
+                    text = stringResource(id = res),
                     style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = stringResource(id = R.string.calibration_field_normal),
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.outline
-                )
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("calibration_done_button")
-            ) {
-                Text(text = stringResource(id = R.string.calibration_done))
-            }
-        },
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    )
-}
-
-/**
- * Clean Material 3 single-choice selection dialog for Theme Mode.
- */
-@Composable
-private fun ThemeSelectionDialog(
-    currentTheme: ThemeMode,
-    onThemeSelected: (ThemeMode) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val options = listOf(
-        ThemeMode.SYSTEM to stringResource(id = R.string.theme_system),
-        ThemeMode.LIGHT to stringResource(id = R.string.theme_light),
-        ThemeMode.DARK to stringResource(id = R.string.theme_dark)
-    )
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(id = R.string.settings_theme_title),
-                style = MaterialTheme.typography.titleLarge
+            Spacer(modifier = Modifier.height(14.dp))
+            ConnectedSegmentGroup(
+                options = options,
+                selectedValue = selectedContrast,
+                onSelect = onSelectContrast
             )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .selectableGroup()
-            ) {
-                options.forEach { (mode, label) ->
-                    val isSelected = mode == currentTheme
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = isSelected,
-                                onClick = { onThemeSelected(mode) },
-                                role = Role.RadioButton
-                            )
-                            .padding(vertical = 12.dp, horizontal = 8.dp)
-                            .testTag("theme_option_${mode.name.lowercase()}")
-                    ) {
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = null
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("theme_dialog_dismiss_button")
-            ) {
-                Text(text = "Cancel")
-            }
-        },
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    )
+        }
+    }
 }
 
-/**
- * Clean Material 3 single-choice selection dialog for Dial Shapes.
- */
-@Composable
-private fun DialShapeSelectionDialog(
-    currentShape: CompassDialShape,
-    onShapeSelected: (CompassDialShape) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(id = R.string.settings_dial_shape_title),
-                style = MaterialTheme.typography.titleLarge
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .selectableGroup()
-            ) {
-                CompassDialSettings.availableShapes.forEach { shape ->
-                    val isSelected = shape == currentShape
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = isSelected,
-                                onClick = { onShapeSelected(shape) },
-                                role = Role.RadioButton
-                            )
-                            .padding(vertical = 12.dp, horizontal = 8.dp)
-                            .testTag("dial_shape_option_${stringResource(id = shape.nameRes).lowercase()}")
-                    ) {
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = null
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Text(
-                            text = stringResource(id = shape.nameRes),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("dialog_dismiss_button")
-            ) {
-                Text(text = "Cancel")
-            }
-        },
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    )
-}
-
-/**
- * Section label sitting above the grouped rounded container.
- */
 @Composable
 private fun SettingsSectionHeader(
     title: String,
@@ -839,101 +789,154 @@ private fun SettingsSectionHeader(
         text = title,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.SemiBold,
         modifier = modifier.padding(
-            start = 24.dp,
-            end = 24.dp,
-            bottom = 8.dp
+            start = 12.dp,
+            end = 12.dp,
+            bottom = 10.dp
         )
     )
 }
 
-/**
- * Expressive segmented card row for a 2-level setting item.
- */
 @Composable
 private fun SettingsRow(
     title: String,
     description: String,
-    shape: Shape,
+    topRadius: Dp,
+    bottomRadius: Dp,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
-    Surface(
-        onClick = { onClick?.invoke() },
-        enabled = onClick != null,
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
+    if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val shape = rememberMorphingSegmentedShape(
+            interactionSource = interactionSource,
+            topRadius = topRadius,
+            bottomRadius = bottomRadius
+        )
+        Surface(
+            onClick = onClick,
+            interactionSource = interactionSource,
+            shape = shape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .expressivePressScale(interactionSource, pressedScale = 0.975f)
         ) {
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
-                )
-            }
+            SettingsRowContent(title = title, description = description)
+        }
+    } else {
+        Surface(
+            shape = RoundedCornerShape(
+                topStart = topRadius,
+                topEnd = topRadius,
+                bottomStart = bottomRadius,
+                bottomEnd = bottomRadius
+            ),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = modifier.fillMaxWidth()
+        ) {
+            SettingsRowContent(title = title, description = description)
         }
     }
 }
 
+@Composable
+private fun SettingsRowContent(
+    title: String,
+    description: String
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 18.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
 /**
- * Expressive segmented card row containing a toggle switch.
+ * Dayfall-style switch row: when toggled ON, the card smoothly animates to a softly
+ * primary-tinted rounded pill card (like "Check automatically" in the reference screenshot).
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SettingsSwitchRow(
     title: String,
     description: String,
     checked: Boolean,
-    shape: Shape,
+    topRadius: Dp,
+    bottomRadius: Dp,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val activeRadius = ExpressiveSegmentedShapes.OuterRadius
+    val shape = rememberMorphingSegmentedShape(
+        interactionSource = interactionSource,
+        topRadius = if (checked) activeRadius else topRadius,
+        bottomRadius = if (checked) activeRadius else bottomRadius
+    )
+
+    val tintFactor = when (AppThemeState.contrastLevel) {
+        ContrastLevel.HIGH -> 0.16f
+        ContrastLevel.MEDIUM -> 0.28f
+        ContrastLevel.DEFAULT -> 0.36f
+    }
+    val targetColor = if (checked) {
+        blendColor(
+            MaterialTheme.colorScheme.surfaceContainer,
+            MaterialTheme.colorScheme.primaryContainer,
+            tintFactor
+        )
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val containerColor by animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "switch_row_bg"
+    )
+
     Surface(
         onClick = { onCheckedChange(!checked) },
+        interactionSource = interactionSource,
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.fillMaxWidth()
+        color = containerColor,
+        modifier = modifier
+            .fillMaxWidth()
+            .expressivePressScale(interactionSource, pressedScale = 0.975f)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp)
         ) {
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = description,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(modifier = Modifier.width(16.dp))
-            Switch(
+            ExpressiveSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 modifier = Modifier.testTag("switch_${title.lowercase().replace(" ", "_")}")

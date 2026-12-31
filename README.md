@@ -59,6 +59,10 @@ Displays the direction based on the Earth's magnetic field detected by the devic
 ### True North
 Uses the device's location and magnetic declination to compensate for the difference between magnetic north and geographic north.
 
+## Releases
+
+Every push to `main` automatically bumps the version number and publishes a new signed APK release. Include `[skip ci]` in a commit message to skip publishing a release for that push.
+
 ## License
 
 This project is available for personal and educational use.

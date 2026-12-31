@@ -12,23 +12,27 @@ import com.example.sensor.SmoothingMode
 import com.example.ui.compass.CompassDialSettings
 import com.example.ui.compass.CompassDialShape
 import com.example.ui.theme.AppThemeState
+import com.example.ui.theme.ContrastLevel
 import com.example.ui.theme.ThemeMode
 import kotlin.math.abs
 
 /**
- * Persistence layer for appearance, compass reference, smoothing, haptics, dial shape,
- * saved target bearing, and location telemetry using SharedPreferences with observable Compose states.
+ * Persistence layer for appearance, contrast, compass reference, smoothing, haptics, dial shape,
+ * saved target bearing, update preferences, and location telemetry using SharedPreferences.
  */
 object CompassPreferences {
     private const val PREFS_NAME = "compass_preferences"
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_DYNAMIC_COLOR = "dynamic_color"
+    private const val KEY_CONTRAST_LEVEL = "contrast_level"
     private const val KEY_DIAL_SHAPE = "dial_shape"
     private const val KEY_NORTH_REF = "north_reference"
     private const val KEY_SMOOTHING_MODE = "smoothing_mode"
     private const val KEY_HAPTICS_ENABLED = "haptics_enabled"
     private const val KEY_SAVED_DECLINATION = "saved_declination"
     private const val KEY_TARGET_BEARING = "target_bearing"
+    private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+    private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
     private const val NO_TARGET_BEARING = -1f
 
     private var prefs: SharedPreferences? = null
@@ -37,6 +41,7 @@ object CompassPreferences {
     var northReference by mutableStateOf(NorthReference.MAGNETIC)
     var smoothingMode by mutableStateOf(SmoothingMode.ADAPTIVE)
     var hapticsEnabled by mutableStateOf(true)
+    var autoCheckUpdates by mutableStateOf(true)
     var declination by mutableFloatStateOf(0f)
     var declinationStatus by mutableStateOf("Location required")
     var targetBearing by mutableStateOf<Float?>(null)
@@ -60,6 +65,15 @@ object CompassPreferences {
 
         // 2. Dynamic Color (defaults to true for Material You)
         AppThemeState.dynamicColorEnabled = sp.getBoolean(KEY_DYNAMIC_COLOR, true)
+
+        // 2b. Contrast Level (defaults to DEFAULT)
+        val savedContrast = sp.getString(KEY_CONTRAST_LEVEL, ContrastLevel.DEFAULT.name)
+        AppThemeState.contrastLevel = runCatching {
+            ContrastLevel.valueOf(savedContrast ?: ContrastLevel.DEFAULT.name)
+        }.getOrDefault(ContrastLevel.DEFAULT)
+
+        // 2c. Automatic Update Check (defaults to true)
+        autoCheckUpdates = sp.getBoolean(KEY_AUTO_CHECK_UPDATES, true)
 
         // 3. Dial Shape (defaults to Sunny)
         val savedShapeName = sp.getString(KEY_DIAL_SHAPE, "Sunny")
@@ -115,6 +129,23 @@ object CompassPreferences {
         AppThemeState.dynamicColorEnabled = enabled
         prefs?.edit()?.putBoolean(KEY_DYNAMIC_COLOR, enabled)?.apply()
         context?.let { com.example.widget.CompassWidgetUpdateManager.updateAllWidgets(it) }
+    }
+
+    fun setContrastLevel(level: ContrastLevel, context: Context? = null) {
+        AppThemeState.contrastLevel = level
+        prefs?.edit()?.putString(KEY_CONTRAST_LEVEL, level.name)?.apply()
+        context?.let { com.example.widget.CompassWidgetUpdateManager.updateAllWidgets(it) }
+    }
+
+    fun setAutoCheckUpdatesEnabled(enabled: Boolean) {
+        autoCheckUpdates = enabled
+        prefs?.edit()?.putBoolean(KEY_AUTO_CHECK_UPDATES, enabled)?.apply()
+    }
+
+    fun getLastUpdateCheckMs(): Long = prefs?.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L) ?: 0L
+
+    fun recordUpdateCheckTimestamp(timestampMs: Long = System.currentTimeMillis()) {
+        prefs?.edit()?.putLong(KEY_LAST_UPDATE_CHECK_MS, timestampMs)?.apply()
     }
 
     fun setDialShape(shape: CompassDialShape) {

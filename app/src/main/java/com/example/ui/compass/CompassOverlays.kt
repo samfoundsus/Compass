@@ -39,6 +39,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -52,6 +55,7 @@ import com.example.R
 import com.example.data.CompassPreferences
 import com.example.sensor.angularDistanceDegrees
 import com.example.sensor.roundedHeadingDegrees
+import com.example.ui.components.rememberMorphingPressShape
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -189,7 +193,7 @@ fun TargetBearingChip(
 
     val containerColor by animateColorAsState(
         targetValue = if (isOnTarget) {
-            MaterialTheme.colorScheme.tertiaryContainer
+            MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
@@ -198,7 +202,7 @@ fun TargetBearingChip(
     )
     val contentColor by animateColorAsState(
         targetValue = if (isOnTarget) {
-            MaterialTheme.colorScheme.onTertiaryContainer
+            MaterialTheme.colorScheme.onPrimaryContainer
         } else {
             MaterialTheme.colorScheme.onSurface
         },
@@ -212,21 +216,25 @@ fun TargetBearingChip(
         "${stringResource(id = R.string.target_bearing_chip, targetRounded)} • ${stringResource(id = R.string.target_bearing_delta, delta.roundToInt())}"
     }
 
+    val interactionSource = remember { MutableInteractionSource() }
+    val chipShape = rememberMorphingPressShape(interactionSource, defaultRadius = 24.dp, pressedRadius = 10.dp)
+
     Surface(
         onClick = onEdit,
-        shape = CircleShape,
+        shape = chipShape,
+        interactionSource = interactionSource,
         color = containerColor,
         modifier = modifier.testTag("target_bearing_chip")
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 14.dp, end = 2.dp)
+            modifier = Modifier.padding(start = 12.dp, end = 2.dp)
         ) {
             Icon(
                 imageVector = ImageVector.vectorResource(id = R.drawable.ic_target),
                 contentDescription = null,
-                tint = if (isOnTarget) contentColor else MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.size(18.dp)
+                tint = if (isOnTarget) contentColor else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -244,7 +252,7 @@ fun TargetBearingChip(
                     imageVector = ImageVector.vectorResource(id = R.drawable.ic_close),
                     contentDescription = stringResource(id = R.string.action_clear_target),
                     tint = contentColor,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
@@ -297,7 +305,7 @@ fun CoordinatesPill(
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -317,11 +325,13 @@ fun TargetBearingDialog(
     onClear: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     val currentRounded = roundedHeadingDegrees(currentHeading)
     val initialDeg = savedTarget?.let { roundedHeadingDegrees(it) } ?: currentRounded
 
     var sliderValue by remember { mutableFloatStateOf(initialDeg.toFloat()) }
     var textValue by remember { mutableStateOf(initialDeg.toString()) }
+    var lastHapticStep by remember { mutableFloatStateOf((initialDeg / 15) * 15f) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -364,6 +374,11 @@ fun TargetBearingDialog(
                     value = sliderValue,
                     onValueChange = { value ->
                         val rounded = value.roundToInt().coerceIn(0, 359)
+                        val step = (rounded / 15) * 15f
+                        if (step != lastHapticStep) {
+                            lastHapticStep = step
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
                         sliderValue = rounded.toFloat()
                         textValue = rounded.toString()
                     },
@@ -375,15 +390,20 @@ fun TargetBearingDialog(
 
                 FilledTonalButton(
                     onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         sliderValue = currentRounded.toFloat()
                         textValue = currentRounded.toString()
                     },
                     shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(48.dp)
                         .testTag("target_bearing_use_current_button")
                 ) {
-                    Text(text = stringResource(id = R.string.target_bearing_use_current, currentRounded))
+                    Text(
+                        text = stringResource(id = R.string.target_bearing_use_current, currentRounded),
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             }
         },
@@ -397,27 +417,39 @@ fun TargetBearingDialog(
                         ),
                         modifier = Modifier.testTag("target_bearing_dialog_clear")
                     ) {
-                        Text(text = stringResource(id = R.string.target_bearing_clear))
+                        Text(
+                            text = stringResource(id = R.string.target_bearing_clear),
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("target_bearing_dialog_cancel")
                 ) {
-                    Text(text = stringResource(id = R.string.action_cancel))
+                    Text(
+                        text = stringResource(id = R.string.action_cancel),
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     val value = textValue.toIntOrNull()?.coerceIn(0, 359) ?: sliderValue.roundToInt().coerceIn(0, 359)
                     onSave(value.toFloat())
                 },
                 shape = CircleShape,
-                modifier = Modifier.testTag("target_bearing_dialog_save")
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("target_bearing_dialog_save")
             ) {
-                Text(text = stringResource(id = R.string.target_bearing_save))
+                Text(
+                    text = stringResource(id = R.string.target_bearing_save),
+                    style = MaterialTheme.typography.labelLarge
+                )
             }
         },
         shape = RoundedCornerShape(28.dp),

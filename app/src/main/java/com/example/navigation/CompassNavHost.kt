@@ -1,79 +1,61 @@
 package com.example.navigation
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.IntOffset
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
 import com.example.ui.compass.CompassScreen
 import com.example.ui.settings.SettingsScreen
 
-private val ExpressiveSlideSpring = spring<IntOffset>(
-    dampingRatio = 0.86f,
-    stiffness = Spring.StiffnessMediumLow
-)
-
-private val ExpressiveFadeSpring = spring<Float>(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = Spring.StiffnessMedium
-)
-
+/**
+ * Hosts top-level screen transitions using AnimatedContent with fade + subtle scale (0.94x in / 0.97x out)
+ * driven by the active [MaterialTheme.motionScheme] (automatically snaps when system animations are disabled).
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CompassNavHost(
     modifier: Modifier = Modifier,
-    navController: NavHostController = rememberNavController(),
     startDestination: String = Screen.Compass.route
 ) {
-    NavHost(
-        navController = navController,
-        startDestination = startDestination,
-        modifier = modifier,
-        enterTransition = {
-            slideInHorizontally(
-                initialOffsetX = { (it * 0.30f).toInt() },
-                animationSpec = ExpressiveSlideSpring
-            ) + fadeIn(animationSpec = ExpressiveFadeSpring)
-        },
-        exitTransition = {
-            slideOutHorizontally(
-                targetOffsetX = { -(it * 0.22f).toInt() },
-                animationSpec = ExpressiveSlideSpring
-            ) + fadeOut(animationSpec = ExpressiveFadeSpring)
-        },
-        popEnterTransition = {
-            slideInHorizontally(
-                initialOffsetX = { -(it * 0.22f).toInt() },
-                animationSpec = ExpressiveSlideSpring
-            ) + fadeIn(animationSpec = ExpressiveFadeSpring)
-        },
-        popExitTransition = {
-            slideOutHorizontally(
-                targetOffsetX = { (it * 0.30f).toInt() },
-                animationSpec = ExpressiveSlideSpring
-            ) + fadeOut(animationSpec = ExpressiveFadeSpring)
-        }
-    ) {
-        composable(route = Screen.Compass.route) {
-            CompassScreen(
-                onNavigateToSettings = {
-                    navController.navigate(Screen.Settings.route)
-                }
-            )
-        }
+    var currentRoute by rememberSaveable { mutableStateOf(startDestination) }
 
-        composable(route = Screen.Settings.route) {
-            SettingsScreen(
-                onNavigateBack = {
-                    navController.popBackStack()
-                }
+    BackHandler(enabled = currentRoute != Screen.Compass.route) {
+        currentRoute = Screen.Compass.route
+    }
+
+    val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+
+    AnimatedContent(
+        targetState = currentRoute,
+        transitionSpec = {
+            (fadeIn(animationSpec = effectsSpec) +
+                scaleIn(initialScale = 0.94f, animationSpec = spatialSpec))
+                .togetherWith(
+                    fadeOut(animationSpec = effectsSpec) +
+                        scaleOut(targetScale = 0.97f, animationSpec = spatialSpec)
+                )
+        },
+        modifier = modifier,
+        label = "screen_transition"
+    ) { route ->
+        when (route) {
+            Screen.Settings.route -> SettingsScreen(
+                onNavigateBack = { currentRoute = Screen.Compass.route }
+            )
+            else -> CompassScreen(
+                onNavigateToSettings = { currentRoute = Screen.Settings.route }
             )
         }
     }

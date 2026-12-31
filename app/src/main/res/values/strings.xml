@@ -32,7 +32,14 @@
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="settings_dynamic_color_title">Dynamic Color</string>
-    <string name="settings_dynamic_color_desc">Use colors from your device\'s Material You color scheme.</string>
+    <string name="settings_dynamic_color_desc">Use colors from your device\'s wallpaper palette.</string>
+    <string name="settings_contrast_title">Contrast</string>
+    <string name="settings_contrast_desc_default">Balanced colors and surfaces</string>
+    <string name="settings_contrast_desc_medium">Stronger text and surface separation</string>
+    <string name="settings_contrast_desc_high">Maximum contrast for text and outlines</string>
+    <string name="contrast_default">Default</string>
+    <string name="contrast_medium">Medium</string>
+    <string name="contrast_high">High</string>
     
     <!-- Compass Settings -->
     <string name="settings_category_compass">Compass</string>
@@ -101,13 +108,27 @@
     <string name="location_permission_dialog_desc">True North requires your current location to compute the local magnetic declination angle using the World Magnetic Model. Your location is processed entirely on-device and never stored or shared.</string>
     <string name="permission_grant">Allow</string>
     <string name="permission_cancel">Not now</string>
+
+    <!-- Updates Section -->
+    <string name="settings_category_updates">Updates</string>
+    <string name="settings_check_updates_title">Check for updates</string>
+    <string name="settings_check_updates_idle">Tap to check the latest release</string>
+    <string name="settings_check_updates_checking">Checking for updates…</string>
+    <string name="settings_check_updates_up_to_date">You\'re up to date</string>
+    <string name="settings_check_updates_available">Version %1$s is available</string>
+    <string name="settings_check_updates_error">Couldn\'t check for updates</string>
+    <string name="settings_check_updates_action">Update</string>
+    <string name="settings_auto_updates_title">Check automatically</string>
+    <string name="settings_auto_updates_desc">Check for new releases daily</string>
+    <string name="snackbar_update_available">Update available</string>
     
     <!-- About Section -->
     <string name="settings_category_about">About</string>
-    <string name="settings_version_title">Version</string>
-    <string name="settings_version_desc">1.0.0</string>
-    <string name="settings_architecture_title">Architecture</string>
-    <string name="settings_architecture_desc">Jetpack Compose • Material 3 Expressive • Edge-to-Edge</string>
+    <string name="settings_version_title">App version</string>
+    <string name="settings_licenses_title">Open source licenses</string>
+    <string name="settings_licenses_desc">Fonts and attributions</string>
+    <string name="settings_licenses_body">Google Sans Flex and Roboto Flex\nLicensed under the SIL Open Font License, Version 1.1.\n\nThis font software is licensed under the SIL Open Font License, Version 1.1, which allows free use, study, modification, and redistribution provided that the copyright notice and license terms are retained and modified versions do not use reserved font names.\nhttps://openfontlicense.org</string>
+    <string name="settings_source_code_title">Source code</string>
 
     <!-- Widget -->
     <string name="widget_name">Compass</string>

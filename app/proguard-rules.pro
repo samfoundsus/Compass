@@ -17,5 +17,6 @@
 
 # Keep enum names and valueOf/values used for SharedPreferences persistence
 -keep enum com.example.ui.theme.ThemeMode { *; }
+-keep enum com.example.ui.theme.ContrastLevel { *; }
 -keep enum com.example.sensor.NorthReference { *; }
 -keep enum com.example.sensor.SmoothingMode { *; }
